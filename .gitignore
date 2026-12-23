@@ -1,0 +1,9 @@
+target/
+data/
+# Photos of real people
+Family/
+# Derived from FLAME, which may not be redistributed: see tools/make_rig.py
+web/heads/rig.bin
+__pycache__/
+*.db
+.env

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Family</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/css/app.css">
+<script type="module" src="/js/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>AI Family</h1>
+  <nav aria-label="Main">
+    <button data-page="home" aria-current="page">Home</button>
+    <button data-page="library">Avatars</button>
+    <button data-page="models">AI models</button>
+    <button data-page="settings">Settings</button>
+  </nav>
+</header>
+
+<main id="home" class="page">
+  <section class="room">
+    <div id="wall" class="wall"></div>
+    <form id="talk" class="talk" autocomplete="off">
+      <button type="button" id="mic" class="mic" aria-label="Talk" title="Talk (Space)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
+      </button>
+      <div class="line">
+        <span id="hint" class="hint" role="status"></span>
+        <input id="say" name="say" aria-label="Type a message" placeholder="Say or type something">
+      </div>
+      <button type="button" id="hush" class="btn quiet" hidden>Stop</button>
+      <label class="switch"><input type="checkbox" id="open"><span></span>Hands-free</label>
+    </form>
+  </section>
+  <aside class="chat" aria-label="Conversation">
+    <div class="chat-head"><h2>Conversation</h2><button id="clear" class="link">Clear</button></div>
+    <ol id="log"></ol>
+  </aside>
+</main>
+<main id="library" class="page" hidden></main>
+<main id="models" class="page" hidden></main>
+<main id="settings" class="page" hidden></main>
+<dialog id="dialog"></dialog>
+<div id="toast" class="toast" role="alert" hidden></div>
+</body>
+</html>
