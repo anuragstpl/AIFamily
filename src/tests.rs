@@ -219,6 +219,22 @@ async fn heads_are_made_in_the_background() {
     }
     assert_eq!(std::fs::read(h.app.media.join(a.model.unwrap())).unwrap(), b"HEADxyz");
     assert!(a.source.is_none() && !source.exists());
+
+    // The window then makes the face from the photo; a second fit replaces the first, and deleting leaves nothing behind.
+    let fit = |id: i64, b: &'static [u8]| {
+        let f = reqwest::multipart::Form::new().part("face", reqwest::multipart::Part::bytes(b).file_name("s"));
+        h.http.post(format!("{}/api/avatars/{id}/face", h.url)).multipart(f).send()
+    };
+    assert!(!fit(a.id, b"GIF89a").await.unwrap().status().is_success());
+    let one: Avatar = fit(a.id, b"\xFF\xD8one").await.unwrap().json().await.unwrap();
+    let two: Avatar = fit(a.id, b"\xFF\xD8two").await.unwrap().json().await.unwrap();
+    let (one, two) = (h.app.media.join(one.face.unwrap()), h.app.media.join(two.face.unwrap()));
+    assert!(!one.exists() && std::fs::read(&two).unwrap() == b"\xFF\xD8two");
+    assert!(h.http.delete(format!("{}/api/avatars/{}", h.url, a.id)).send().await.unwrap().status().is_success());
+    assert!(!two.exists());
+    let files = std::fs::read_dir(&h.app.media).unwrap().count();
+    assert!(!fit(a.id, b"\xFF\xD8late").await.unwrap().status().is_success());
+    assert_eq!(std::fs::read_dir(&h.app.media).unwrap().count(), files);
     assert_eq!((b.error.as_deref(), b.model), (Some("blurry"), None));
     assert!(b.photo.is_some(), "the photo is still shown");
 }

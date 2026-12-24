@@ -39,6 +39,30 @@ const FRAG = `precision highp float; in vec4 vCol; in vec2 vP; out vec4 o;
 void main(){ float A=dot(vP,vP); if(!(A<=4.)) discard; float a=clamp(exp(-A)*vCol.a,0.,1.); o=vec4(clamp(vCol.rgb,0.,1.)*a,a); }`;
 const tex = (d, w, h, f, t) => { const x = new THREE.DataTexture(d, w, h, f, t); x.needsUpdate = true; return x; };
 
+/** Draws heads with fine colour steps. A thousand faint points lie over each eye; rounding to the screen's 256 steps
+ *  after every one of them adds up to green and purple stains, so round once, at the end. */
+export class Painter {
+  constructor(gl) {
+    this.gl = gl; this.fine = gl.extensions.has('EXT_color_buffer_float') || gl.extensions.has('EXT_color_buffer_half_float');
+    this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.copy = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending, uniforms: { t: { value: this.target.texture } },
+      vertexShader: 'in vec3 position; void main(){ gl_Position=vec4(position.xy,0.,1.); }',
+      fragmentShader: 'precision highp float; uniform sampler2D t; out vec4 o; void main(){ o=texelFetch(t,ivec2(gl_FragCoord.xy),0); }' }));
+    this.copy.frustumCulled = false; this.flat = new THREE.Scene(); this.flat.add(this.copy); this.cam = new THREE.Camera();
+  }
+  /** Paints `scene` into the lower left w x h pixels. */
+  draw(scene, camera, w, h) {
+    const { gl, target } = this;
+    if (this.fine) {
+      if (target.width < w || target.height < h) target.setSize(Math.max(w, target.width), Math.max(h, target.height));
+      target.viewport.set(0, 0, w, h);
+      gl.setRenderTarget(target); gl.clear(); gl.render(scene, camera); gl.setRenderTarget(null);
+    }
+    gl.setViewport(0, 0, w, h); gl.clear();
+    if (this.fine) gl.render(this.flat, this.cam); else gl.render(scene, camera);
+  }
+}
+
 export class SplatHead {
   static async load(url) { const [r, f] = await Promise.all([loadRig(), read(url)]); return new SplatHead(r, f); }
   constructor(rig, { b, h, o }) {

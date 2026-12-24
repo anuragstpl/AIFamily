@@ -52,6 +52,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/members/{id}/sources/{sid}", delete(source_delete))
         .route("/api/avatars", post(avatar_add))
         .route("/api/avatars/{id}", patch(avatar_edit).delete(avatar_delete))
+        .route("/api/avatars/{id}/face", post(avatar_face))
         .route("/api/providers", post(provider_add))
         .route("/api/providers/{id}", patch(provider_edit).delete(provider_delete))
         .route("/api/providers/{id}/models", get(provider_models))
@@ -339,6 +340,7 @@ async fn avatar_add(State(app): S, mut form: Multipart) -> Res<Json<Avatar>> {
     a.model = put(model).await?;
     a.source = put(source).await?;
     a.error = None;
+    a.face = None;
     let a = app.store.insert(a)?;
     app.heads.wake();
     Ok(Json(a))
@@ -348,13 +350,30 @@ async fn avatar_edit(State(app): S, Path(id): Path<i64>, Json(p): Json<Value>) -
     let safe: serde_json::Map<_, _> = p.as_object().into_iter().flatten().filter(|(k, _)| *k == "name" || *k == "spec").map(|(k, v)| (k.clone(), v.clone())).collect();
     Ok(Json(app.store.patch(id, &Value::Object(safe))?.ok_or_else(missing)?))
 }
+async fn avatar_face(State(app): S, Path(id): Path<i64>, mut form: Multipart) -> Res<Json<Avatar>> {
+    let old: Avatar = app.store.get(id)?.ok_or_else(missing)?;
+    let f = form.next_field().await?.context("The picture is missing.")?;
+    let b = f.bytes().await?;
+    if !b.starts_with(&[0xFF, 0xD8]) {
+        return Err(anyhow!("The picture must be a JPEG.").into());
+    }
+    let name = format!("{:032x}.jpg", rand::random::<u128>());
+    tokio::fs::write(app.media.join(&name), b).await?;
+    let new = app.store.patch::<Avatar>(id, &json!({ "face": name }))?;
+    // Deleted in the meantime, or replaced: one of the two files has no owner now.
+    let stale = if new.is_some() { old.face } else { Some(name) };
+    if let Some(f) = stale.filter(|f| plain_name(f)) {
+        tokio::fs::remove_file(app.media.join(f)).await.ok();
+    }
+    Ok(Json(new.ok_or_else(missing)?))
+}
 async fn avatar_delete(State(app): S, Path(id): Path<i64>) -> Res {
     let a: Avatar = app.store.get(id)?.ok_or_else(missing)?;
     for m in app.store.list::<Member>()?.iter().filter(|m| m.avatar_id == Some(id)) {
         app.store.patch::<Member>(m.id, &json!({ "avatar_id": null }))?;
     }
     app.store.delete::<Avatar>(id)?;
-    for f in [a.photo, a.model, a.source].into_iter().flatten().filter(|f| plain_name(f)) {
+    for f in [a.photo, a.model, a.face, a.source].into_iter().flatten().filter(|f| plain_name(f)) {
         tokio::fs::remove_file(app.media.join(f)).await.ok();
     }
     Ok(Json(json!({})))

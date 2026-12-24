@@ -134,6 +134,9 @@ pub struct Avatar {
     pub photo: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
+    /// The face people see: the cut-out photo with its measured depth, made in the window by face.js.
+    #[serde(default)]
+    pub face: Option<String>,
     /// The prepared photo, until its 3D head has been made.
     #[serde(default)]
     pub source: Option<String>,

@@ -41,7 +41,7 @@ button:disabled { opacity: .5; cursor: default; }
 .tile.chosen { box-shadow: 0 0 0 3px var(--ink); }
 .tile.speaking { box-shadow: 0 0 0 5px var(--sun); }
 .tile.away { filter: saturate(.25) brightness(.72); }
-.tile .who { position: absolute; left: 1rem; top: .85rem; pointer-events: none; }
+.tile .who { position: absolute; left: 1rem; top: .85rem; pointer-events: none; text-shadow: 0 0 .3rem var(--tone), 0 0 .3rem var(--tone), 0 0 .6rem var(--tone); }
 .tile .who b { display: block; font-size: 1.35rem; font-weight: 700; line-height: 1.15; letter-spacing: -.01em; }
 .tile .who span { font-size: .92rem; opacity: .78; }
 .tile .tools { position: absolute; right: .7rem; top: .7rem; display: flex; gap: .4rem; }

@@ -6,7 +6,7 @@ A Windows desktop app where your family, and anyone else you like to talk to, li
 
 **[Watch the 90-second demo with sound](docs/demo.mp4)**. Everyone in the pictures and the video is made up by the app; none of them exist. In the video the replies come from Claude and the voices from Speechify.
 
-- **3D heads from one photo**, made on an ordinary processor, no graphics card needed. They blink, look at whoever is talking and move their lips to the sound.
+- **Talking faces from one photo**, made on your computer in a few seconds. They turn, blink, look at whoever is talking and move their lips to the sound.
 - **Real conversations:** say a name and that person answers. A sister who overhears can join in.
 - **Any role:** nine ready-made ones (teacher, doctor, driver, interviewer, coach, counsellor, boss, shopkeeper, language partner) or your own. Give each a persona, a situation, a psychology and boundaries they keep to. Groups on Home decide who is in the room.
 - **Your choice of AI:** Ollama on your own computer, any OpenAI-compatible service or Claude, with a different one for each person if you like.
@@ -24,8 +24,7 @@ A Windows desktop app where your family, and anyone else you like to talk to, li
 
 You need Windows 10 or 11, [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
 
-1. Build the file that moves the 3D heads. It derives from FLAME, whose licence does not allow it to be shared here; [`tools/make_rig.py`](tools/make_rig.py) explains the download and makes it with one command. Without it the app runs, but photos do not turn into 3D heads.
-2. Build and start the app:
+Build and start the app:
 
 ```
 cargo build --release
@@ -37,7 +36,7 @@ The executable is self-contained. Data lives in `%LOCALAPPDATA%\AIFamily\data`.
 1. **AI models**: add Ollama (free, local, from ollama.com, then `ollama pull llama3.2`), an OpenAI-compatible service or Claude, and choose a default model.
 2. **Settings**: enter your name, tick the languages you speak, then download Whisper, Hindi listening (197 MB, if you speak it) and the natural voices once. What others *reply in* is a separate choice.
    - **Faster voices:** paste a [Speechify](https://platform.speechify.ai) API key in *Settings*. The free plan includes 333,000 characters a month with Simba 3.5, the model that speaks Hindi. If the service fails, the voices on this computer take over. *Voices* in Settings, or *Voice service* in a person's *Voice and AI* tab, chooses between Speechify and this computer.
-3. **Avatars**: download the 3D builder once (2.4 GB). Every photo then becomes a realistic 3D head in a few minutes, in the background.
+3. **Avatars**: choose a photo. It becomes a talking face in a few seconds; nothing to download.
 4. **Home**: add people, give them a photo, a story and, if you like, their own model and voice.
    - **No family photos?** *Make up people* (Home or Avatars) creates people who do not exist, each with a face, name, character and voice. *New avatar* can make up a single face. One download of 2.1 GB; adults only.
    - **Their real voice:** in a person's *Voice and AI* tab, record them or choose a recording (10 to 20 seconds of clear speech). One download of 380 MB. Works in the languages the natural voices speak. Only copy a voice with that person's permission.
@@ -57,6 +56,7 @@ The executable is self-contained. Data lives in `%LOCALAPPDATA%\AIFamily\data`.
 | Finding and cutting out the face in a photo | `web/js/facemaker.js` |
 | Photo to 3D head: LAM's network in plain Rust, on the processor | `src/sculpt.rs` |
 | The background queue that makes heads | `src/heads.rs` |
+| The faces on screen: the cut-out photo on a surface with its measured depth | `web/js/face.js`, `web/js/cutout.js` |
 | Drawing and animating heads | `web/js/splat.js`, `web/js/avatar.js` |
 | Natural voices (Supertonic 3 through sherpa-onnx) | `src/speech.rs` |
 | Online voices (Speechify) | `src/speechify.rs` |

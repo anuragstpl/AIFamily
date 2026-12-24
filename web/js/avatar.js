@@ -1,7 +1,8 @@
 // Animates and draws every family member. One WebGL context serves every tile on the page.
 import * as THREE from '/vendor/three/three.module.js';
 import { GLTFLoader } from '/vendor/three/addons/loaders/GLTFLoader.js';
-import { SplatHead } from './splat.js';
+import { FaceHead } from './face.js';
+import { SplatHead, Painter } from './splat.js';
 
 const dispose = o => o.traverse(x => {
   x.geometry?.dispose();
@@ -22,6 +23,10 @@ class Figure {
   }
   async load(avatar) {
     if (avatar.kind === 'glb') return this.loadModel(avatar.modelUrl ?? `/media/${avatar.model}`);
+    if (avatar.face && !avatar.photoUrl) {
+      try { this.face = await FaceHead.load(`/media/${avatar.face}`); ({ scene: this.scene, camera: this.camera } = this.face); return this; }
+      catch (e) { console.error('face', e); }
+    }
     if (avatar.model) return this.loadHead(`/media/${avatar.model}`);
     const photo = avatar.photoUrl ?? (avatar.photo && `/media/${avatar.photo}`);
     if (photo) this.photo = await createImageBitmap(await (await fetch(photo)).blob());
@@ -87,7 +92,10 @@ class Figure {
     this.warm += ((this.talking ? 1 : this.attentive ? 0.7 : 0.35) - this.warm) * ease;
     const lively = this.talking ? 1 : 0.45, nod = this.talking ? this.mouth.open * 0.035 : 0;
     const rot = [wave(p, 0.9, 1.7) * 0.03 * lively + nod, this.yaw + wave(p, 0.53, 1.3, 0.21) * 0.085 * lively, wave(p, 0.41, 0.77) * 0.035 + (this.attentive ? 0.05 : 0)];
-    if (this.head) {
+    if (this.face) {
+      const { open, wide, round } = this.mouth, brow = Math.max(0, wave(p, 0.6, 1.9)) * lively;
+      this.face.pose({ open: open * 0.75, wide, round, smile: Math.max(0, this.warm - 0.35) * 0.7, brow: brow * 0.7, blink }, [rot[0], rot[1], rot[2] * 0.8], [this.glance[0], this.glance[1]]);
+    } else if (this.head) {
       const { open, wide, round } = this.mouth, smile = this.warm * (0.32 - 0.12 * open), brow = Math.max(0, wave(p, 0.6, 1.9)) * 0.45 * lively;
       this.head.pose({
         jawOpen: open * 0.42, mouthFunnel: round * open * 0.6, mouthPucker: round * 0.45, mouthStretchLeft: wide * 0.25, mouthStretchRight: wide * 0.25,
@@ -117,7 +125,7 @@ class Figure {
     g.font = `600 ${r}px ${getComputedStyle(document.body).fontFamily}`;
     g.fillText(this.initial, w / 2, h * 0.46);
   }
-  dispose() { this.head?.dispose(); this.photo?.close(); if (this.pivot) dispose(this.pivot); }
+  dispose() { this.face?.dispose(); this.head?.dispose(); this.photo?.close(); if (this.pivot) dispose(this.pivot); }
 }
 
 /** Draws any number of figures, each into its own 2D canvas. */
@@ -128,6 +136,8 @@ export class Stage {
       this.gl = new THREE.WebGLRenderer({ alpha: true, antialias: true });
       this.gl.toneMapping = THREE.NoToneMapping;
       this.gl.setClearColor(0, 0);
+      this.gl.setPixelRatio(1);
+      this.painter = new Painter(this.gl);
     } catch { this.gl = null; }
     this.last = 0;
     const loop = now => { requestAnimationFrame(loop); if (now - this.last > 30) { this.last = now; this.draw(now); } };
@@ -174,17 +184,18 @@ export class Stage {
       g.clearRect(0, 0, w, h);
       if (!fig.scene) { fig.paint(g, w, h); continue; }
       if (!this.gl) continue;
-      fig.camera.aspect = w / h;
-      if (fig.head) {
+      if (fig.face) fig.face.frame(w, h);
+      else if (fig.head) {
+        fig.camera.aspect = w / h;
         const { top, bottom } = fig.span, tall = Math.max((top - bottom) * 1.2, 0.27 / fig.camera.aspect);
         fig.camera.position.set(0, bottom + tall / 2, 1.32);
         fig.camera.fov = 2 * Math.atan(tall / 2 / 1.32) * 180 / Math.PI;
-      } else fig.camera.zoom = Math.min(1, (w / h) / 0.82); // keep the whole head in view on tall, narrow tiles
-      fig.camera.updateProjectionMatrix();
+      } else { fig.camera.aspect = w / h; fig.camera.zoom = Math.min(1, (w / h) / 0.82); // keep the whole head in view on tall, narrow tiles
+      }
+      if (!fig.face) fig.camera.updateProjectionMatrix();
       fig.head?.prepare(fig.camera, w, h);
-      this.gl.setViewport(0, 0, w, h);
-      this.gl.clear();
-      this.gl.render(fig.scene, fig.camera);
+      if (fig.head) this.painter.draw(fig.scene, fig.camera, w, h);
+      else { this.gl.setViewport(0, 0, w, h); this.gl.clear(); this.gl.render(fig.scene, fig.camera); }
       g.drawImage(s, 0, s.height - h, w, h, 0, 0, w, h);
     }
   }

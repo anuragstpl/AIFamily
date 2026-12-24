@@ -7,13 +7,14 @@ const WASM = { wasmLoaderPath: '/vendor/mediapipe/vision_wasm_internal.js', wasm
 const MP68 = [162, 234, 93, 58, 172, 136, 149, 148, 152, 377, 378, 365, 397, 288, 323, 454, 389, 71, 63, 105, 66, 107, 336, 296, 334, 293, 301, 168, 197, 5, 4, 75, 97, 2, 326, 305, 33, 160, 158, 133, 153, 144, 362, 385, 387, 263, 373, 380, 61, 39, 37, 0, 267, 269, 291, 405, 314, 17, 84, 181, 78, 82, 13, 312, 308, 317, 14, 87];
 const SIDE = 518; // must match SIDE in sculpt.rs
 
-let tools;
-const load = () => (tools ??= Promise.all([
+let ready;
+/** The face finder and the person cutter. */
+export const tools = () => (ready ??= Promise.all([
   FaceLandmarker.createFromOptions(WASM, { baseOptions: { modelAssetPath: '/vendor/mediapipe/face_landmarker.task', delegate: 'CPU' }, runningMode: 'IMAGE', numFaces: 4, outputFacialTransformationMatrixes: true }),
   ImageSegmenter.createFromOptions(WASM, { baseOptions: { modelAssetPath: '/vendor/mediapipe/selfie_multiclass.tflite', delegate: 'CPU' }, runningMode: 'IMAGE', outputConfidenceMasks: true, outputCategoryMask: false }),
-]).catch(e => { tools = null; throw e; }));
+]).then(([fl, seg]) => ({ fl, seg })).catch(e => { ready = null; throw e; }));
 
-function crop(src, x, y, size, out, fill) {
+export function crop(src, x, y, size, out, fill) {
   const c = new OffscreenCanvas(out, out), g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = fill;
   g.fillRect(0, 0, out, out);
@@ -50,7 +51,7 @@ function findFace(fl, img) {
 export async function prepare(file) {
   let img;
   try { img = await createImageBitmap(file); } catch { throw new Error('That picture could not be opened. Try a JPEG or PNG.'); }
-  const [fl, seg] = await load(), found = findFace(fl, img);
+  const { fl, seg } = await tools(), found = findFace(fl, img);
   if (!found) throw new Error('No face found. Use a clear, front-facing photo with the whole face visible.');
   if (found.h < 60) throw new Error('The face in this photo is too small. Use a closer picture.');
 

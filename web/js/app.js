@@ -25,9 +25,9 @@ const circle = () => (circles().length > 1 && circles().includes(localStorage.ci
 const inRoom = m => !!m && (!circle() || m.circle === circle());
 const lang = m => m?.language || S.settings.language;
 const avatarOf = m => S.avatars.find(a => a.id === m.avatar_id) ?? { kind: 'none', id: 0, name: m.name };
-const avatarKey = a => JSON.stringify([a.id, a.model, a.photo, a.model || a.photo ? 0 : a.name]);
-/** What to say about an avatar whose 3D head isn't there yet. */
-const headNote = a => (a.error ? '3D failed' : !a.source ? '' : !S.heads.installed ? (S.heads.progress != null ? `Downloading 3D builder, ${S.heads.progress}%` : 'Photo only') : S.heads.making === a.id ? `Making 3D head, ${S.heads.percent}%` : 'Waiting to be made in 3D');
+const avatarKey = a => JSON.stringify([a.id, a.model, a.face, a.photo, a.model || a.photo ? 0 : a.name]);
+/** What to say about an avatar from an earlier version whose 3D head isn't there yet. */
+const headNote = a => (a.face ? '' : a.error ? '3D failed' : !a.source ? '' : !S.heads.installed ? (S.heads.progress != null ? `Downloading 3D builder, ${S.heads.progress}%` : 'Photo only') : S.heads.making === a.id ? `Making 3D head, ${S.heads.percent}%` : 'Waiting to be made in 3D');
 const patch = async (id, p) => { const m = await api('PATCH', `/members/${id}`, p); S.members = S.members.map(x => (x.id === id ? m : x)); return m; };
 
 /** A one-time download that shows its own progress; `done` runs once it is ready. */
@@ -53,7 +53,7 @@ async function refresh() {
   const { voices } = S.cloud;
   S = await api('GET', '/state');
   S.cloud.voices = voices;
-  drawWall(); watchHeads();
+  drawWall(); watchHeads(); shapeFaces();
   if (S.cloud.on && !voices.length) api('GET', '/speechify').then(c => (S.cloud = c), toast);
 }
 
@@ -67,10 +67,32 @@ function watchHeads() {
     try { ({ heads: S.heads, avatars: S.avatars } = await api('GET', '/heads')); } catch { /* try again next time */ }
     drawWall();
     if (!$('library').hidden) drawLibrary();
-    if (S.avatars.filter(a => a.model).length > before) toast('A new 3D head is ready.');
+    if (S.avatars.filter(a => a.model).length > before) { toast('A new 3D head is ready.'); shapeFaces(); }
     if (S.heads.error) toast(S.heads.error);
     watchHeads();
   }, 1500);
+}
+
+/** Turns photos into faces, one at a time: a few seconds each. Avatars made by earlier versions get theirs here too. */
+let shaping = false;
+const unfit = new Set();
+async function shapeFaces() {
+  if (shaping) return;
+  shaping = true;
+  try {
+    for (let a; (a = S.avatars.find(a => a.kind === 'head' && a.photo && !a.face && !unfit.has(a.id)));) {
+      // Finding the face holds the window up for a moment; nobody should stop mid-word.
+      while (mouth.busy || turn) await new Promise(r => setTimeout(r, 1000));
+      try {
+        const { fit } = await import('./face.js'), f = new FormData();
+        f.append('face', await fit(await createImageBitmap(await (await fetch(`/media/${a.photo}`)).blob())));
+        const { face } = await api('POST', `/avatars/${a.id}/face`, f), now = S.avatars.find(x => x.id === a.id);
+        if (now) now.face = face;
+        drawWall();
+        if (!$('library').hidden) drawLibrary();
+      } catch (e) { console.error('face', e); unfit.add(a.id); } // the 3D head or the plain photo still works
+    }
+  } finally { shaping = false; }
 }
 
 // ---------------------------------------------------------------- pages
@@ -182,7 +204,7 @@ const mouth = new Mouth({
   },
 });
 /** How far to turn the head to face another tile. */
-const towards = (a, b) => (a && b ? Math.max(-0.5, Math.min(0.5, (b.getBoundingClientRect().x - a.getBoundingClientRect().x) / 900)) : 0);
+const towards = (a, b) => (a && b ? Math.max(-0.25, Math.min(0.25, (b.getBoundingClientRect().x - a.getBoundingClientRect().x) / 900)) : 0);
 
 function speak(id, text) {
   const m = member(id);
@@ -382,18 +404,17 @@ function makeFamily() {
         const part = PARTS[r], [woman, typical] = ROLES[r] ?? [Math.random() < 0.5, part.age], age = typical + Math.floor(Math.random() * 5) - 2, c = character(look, woman, S.members.map(m => m.name), used);
         name.textContent = `${c.name}, ${r.toLowerCase()}`;
         note.textContent = 'Drawing a face';
-        const { photo, source } = await face({ woman, age, look, hair: age > 64 ? 'grey' : '' });
+        const { photo } = await face({ woman, age, look, hair: age > 64 ? 'grey' : '' });
         const f = new FormData();
         f.append('avatar', JSON.stringify({ name: c.name, kind: 'head' }));
         f.append('photo', photo);
-        f.append('source', source);
         const { id } = await api('POST', '/avatars', f);
         await api('POST', '/members', { ...c, ...part, age: undefined, persona: `${age} years old. ${(part ?? c).persona}`, relationship: r, gender: woman ? 'woman' : 'man', circle: part ? 'Role play' : 'Family', language, avatar_id: id, talkativeness: 0.5, listening: true });
         note.textContent = 'Ready';
         await refresh();
         if (!$('library').hidden) drawLibrary();
       }
-      toast(S.heads.installed ? 'They are here. Their 3D heads are being made in the background.' : 'They are here. Download the 3D builder on the Avatars page to turn their pictures into 3D heads.');
+      toast('They are here. Their faces come to life in a few seconds.');
     } catch (e) {
       rows.filter(x => x.note.textContent !== 'Ready').forEach(x => (x.note.textContent = 'Not made'));
       throw e;
@@ -663,49 +684,40 @@ function bust(a, onclick, pressed) {
   stage.show(canvas, a, avatarKey(a));
   return el;
 }
-const startHeads = act(async () => { S.heads = await api('POST', '/heads'); drawWall(); watchHeads(); if (!$('library').hidden) drawLibrary(); });
-/** Offers the one-time download that realistic heads need. */
-const headSetup = () => S.heads.installed ? null : h('section.panel', {}, h('h3', {}, 'Realistic 3D heads'),
-  h('p.muted', {}, `The 3D builder is a one-time download of ${(S.heads.mb / 1000).toFixed(1)} GB. After that each photo takes a few minutes, entirely on this computer. For personal, non-commercial use only.`),
-  S.heads.progress != null ? h('.stack', {}, h('.bar', { role: 'progressbar', 'aria-valuenow': S.heads.progress, 'aria-label': 'Download' }, h('i', { style: { width: S.heads.progress + '%' } })), h('span.muted', {}, `Downloading, ${S.heads.progress}%`))
-    : h('.row', {}, h('button.btn', { type: 'button', onclick: startHeads }, 'Download')),
-  S.heads.error && h('p', { style: { color: 'var(--alert)' } }, S.heads.error));
 function drawLibrary() {
   const box = $('library'), reload = async () => { await refresh(); drawLibrary(); }, live = box.querySelectorAll('.bust'), key = JSON.stringify(S.avatars.map(a => [avatarKey(a), a.name, !!headNote(a)]));
   if (live.length && box.dataset.key === key) {
-    // Only captions and the download changed; rebuilding everything would make the pictures flicker.
+    // Only captions changed; rebuilding everything would make the pictures flicker.
     S.avatars.forEach((a, i) => { const n = live[i].querySelector('i'); if (n) n.textContent = headNote(a); });
-    box.querySelector('.setup').replaceChildren(...[headSetup()].filter(Boolean));
     return;
   }
   box.dataset.key = key;
   fill(box, h('.stack', {},
     h('.head', {}, h('h2', {}, 'Avatars'), h('.row', {}, h('button.btn.quiet', { onclick: makeFamily }, 'Make up people'), h('button.btn', { onclick: () => makeAvatar(null, null, reload) }, 'New avatar'))),
-    h('.setup', {}, headSetup()),
     S.avatars.length ? h('.shelf', {}, S.avatars.map(a => bust(a, () => makeAvatar(null, a, reload))))
-      : h('p.muted', {}, 'Turn a photo into a realistic 3D head. It is made on this computer and kept here for anyone in the app to use.')));
+      : h('p.muted', {}, 'Turn a photo into a face that talks. It is made on this computer in a few seconds and kept here for anyone in the app to use.')));
 }
 
 function makeAvatar(who, orig, done) {
-  let a = { name: who?.name ?? '', kind: 'head', ...orig }, photo = null, source = null, model = null, rev = 0;
+  let a = { name: who?.name ?? '', kind: 'head', ...orig }, photo = null, model = null, rev = 0;
   const canvas = h('canvas'), busy = h('.busy'), note = h('p.muted'), name = h('input', { value: a.name, maxLength: 60 });
   const show = () => stage.show(canvas, a, String(++rev));
   const say = () => {
-    note.textContent = source ? (S.heads.installed ? 'The 3D head is made in the background and takes a few minutes. Until then you will see the photo.' : 'This photo is ready. It becomes 3D once you have downloaded the 3D builder on the Avatars page.')
-      : orig?.error ? `The 3D head could not be made: ${orig.error}`
-        : orig && !orig.model && !orig.source && orig.photo ? 'This one was made by an earlier version. Turn it into a realistic 3D head below.' : orig ? headNote(orig) : 'A bright, sharp photo looking straight at the camera works best, with the whole head in view. You can also use a .glb 3D model made in another app.';
+    note.textContent = photo ? 'This photo is ready. It starts to move and talk a few seconds after you save.'
+      : orig?.error && !orig.face ? `The 3D head could not be made: ${orig.error}`
+        : orig && unfit.has(orig.id) ? 'This photo could not be brought to life. Try again below or use another photo.' : orig ? headNote(orig) : 'A bright, sharp photo looking straight at the camera works best, with the whole head in view. You can also use a .glb 3D model made in another app.';
   };
   const take = async file => {
     if (!file) return;
     if (/\.glb$/i.test(file.name ?? '')) {
-      model = file; photo = source = null;
+      model = file; photo = null;
       a = { ...a, kind: 'glb', model: null, photo: null, photoUrl: null, modelUrl: URL.createObjectURL(file) };
     } else {
       busy.replaceChildren(h('span.btn', {}, 'Finding the face…'));
       try {
         const { prepare } = await import('./facemaker.js');
         const r = await prepare(file);
-        ({ photo, source } = r); model = null;
+        photo = r.photo; model = null;
         a = { ...a, kind: 'head', model: null, photoUrl: URL.createObjectURL(photo) };
         if (r.warning) toast(r.warning);
       } finally { busy.replaceChildren(); }
@@ -727,7 +739,7 @@ function makeAvatar(who, orig, done) {
       h('.row', {}, EXTRAS.map(([k, t]) => h('label.tick', {}, h('input', { type: 'checkbox', onchange: e => (e.target.checked ? extras.add(k) : extras.delete(k)) }), t))),
       h('.row', {}, h('button.btn', { type: 'button', onclick: act(async () => {
         busy.replaceChildren(h('span.btn', {}, 'Drawing a face, up to a minute…'));
-        try { ({ photo, source } = await face({ ...w, extras: [...extras] })); } finally { busy.replaceChildren(); }
+        try { ({ photo } = await face({ ...w, extras: [...extras] })); } finally { busy.replaceChildren(); }
         model = null;
         a = { ...a, kind: 'head', model: null, photoUrl: URL.createObjectURL(photo) };
         say();
@@ -745,7 +757,7 @@ function makeAvatar(who, orig, done) {
       if (!photo && !model) throw new Error('Choose a photo first.');
       const f = new FormData();
       f.append('avatar', JSON.stringify({ name: a.name, kind: a.kind }));
-      if (photo) { f.append('photo', photo); f.append('source', source); }
+      if (photo) f.append('photo', photo);
       if (model) f.append('model', model);
       out = await api('POST', '/avatars', f);
       if (orig) {
@@ -757,11 +769,11 @@ function makeAvatar(who, orig, done) {
     dialog.close();
     await done(out);
   });
-  const again = orig?.photo && (!orig.model || orig.error) && !orig.source;
+  const again = orig?.photo && unfit.has(orig.id);
   say();
   sheet(orig ? orig.name : 'New avatar', [['', () => h('.maker', {}, view, h('.stack', {},
     h('.row', {}, h('button.btn', { type: 'button', onclick: () => file.click() }, orig ? 'Use another photo' : 'Choose a photo'),
-      again && h('button.btn', { type: 'button', onclick: act(async () => take(await (await fetch(`/media/${orig.photo}`)).blob())) }, 'Make this photo 3D'), file),
+      again && h('button.btn', { type: 'button', onclick: act(async () => take(await (await fetch(`/media/${orig.photo}`)).blob())) }, 'Try this photo again'), file),
     note, field('Name', name), h('details', { ontoggle: e => { if (e.target.open && e.target.children.length < 2) e.target.append(invent()); } }, h('summary', {}, 'Make up a person who does not exist'))))]], [
     orig && confirmButton('Delete', 'Delete this avatar?', async () => { await api('DELETE', `/avatars/${orig.id}`); dialog.close(); await done(); }),
     h('span.grow'), closer(), h('button.btn', { type: 'button', onclick: save }, 'Save avatar')]);
