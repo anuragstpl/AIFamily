@@ -8,6 +8,9 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+fn family() -> String {
+    "Family".into()
+}
 fn half() -> f32 {
     0.5
 }
@@ -47,12 +50,30 @@ pub struct Member {
     pub name: String,
     #[serde(default)]
     pub nicknames: Vec<String>,
-    /// What this person is to the user: "mother", "sister", "friend"...
+    /// What this person is to the user: "mother", "friend", "teacher", "driver"...
     pub relationship: String,
+    /// Who is in the room together: "Family", "Role play" or a name the user made up.
+    #[serde(default = "family")]
+    pub circle: String,
+    /// "woman", "man" or empty when it follows from the relationship or doesn't matter.
+    #[serde(default)]
+    pub gender: String,
     #[serde(default)]
     pub persona: String,
     #[serde(default)]
     pub speaking_style: String,
+    /// Where the two of them are and what is going on.
+    #[serde(default)]
+    pub scene: String,
+    /// What they must not do or talk about. Nothing said in conversation can lift these.
+    #[serde(default)]
+    pub boundaries: String,
+    /// What drives them, what they fear, how they react.
+    #[serde(default)]
+    pub psychology: String,
+    /// Temperament from -2 to 2, by the keys of `persona::TRAITS`.
+    #[serde(default)]
+    pub traits: std::collections::BTreeMap<String, i8>,
     /// Empty means "use the app language".
     #[serde(default)]
     pub language: String,
@@ -127,6 +148,8 @@ pub struct Settings {
     pub user_name: String,
     pub about_user: String,
     pub language: String,
+    /// The languages the user speaks, whatever the others answer in.
+    pub spoken: Vec<String>,
     pub whisper_model: String,
     pub default_provider: Option<i64>,
     pub default_model: String,
@@ -140,7 +163,8 @@ impl Default for Settings {
         Self {
             user_name: String::new(),
             about_user: String::new(),
-            language: "en".into(),
+            language: "auto".into(),
+            spoken: vec!["en".into(), "hi".into()],
             whisper_model: "small".into(),
             default_provider: None,
             default_model: String::new(),

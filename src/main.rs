@@ -15,6 +15,7 @@ mod speechify;
 mod store;
 #[cfg(test)]
 mod tests;
+mod hindi;
 mod whisper;
 
 use anyhow::{Context, Result};
@@ -39,6 +40,7 @@ pub struct App {
     pub store: store::Store,
     pub http: reqwest::Client,
     pub whisper: whisper::Whisper,
+    pub hindi: hindi::Hindi,
     pub heads: heads::Heads,
     pub speech: speech::Speech,
     pub clones: clone::Clones,
@@ -62,6 +64,7 @@ impl App {
         Ok(Self {
             store,
             whisper: whisper::Whisper::new(data.join("whisper"), http.clone()),
+            hindi: hindi::Hindi::new(data.join("whisper").join("hindi"), http.clone()),
             heads: heads::Heads::new(data.join("avatars"), http.clone()),
             speech: speech::Speech::new(data.join("voices"), http.clone()),
             clones: clone::Clones::new(data.join("voices").join("copy"), http.clone()),

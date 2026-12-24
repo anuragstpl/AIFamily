@@ -41,10 +41,10 @@ fn transliterate(w: &str) -> String {
         }
         let (vowel, sign) = match ch {
             'अ' => ("a", false), 'आ' => ("a", false), 'इ' | 'ई' => ("i", false), 'उ' | 'ऊ' => ("u", false),
-            'ए' => ("e", false), 'ऐ' => ("ai", false), 'ओ' => ("o", false), 'औ' => ("au", false),
+            'ए' => ("e", false), 'ऑ' => ("o", false), 'ऐ' => ("ai", false), 'ओ' => ("o", false), 'औ' => ("au", false),
             'ऋ' => ("ri", false),
             'ा' => ("a", true), 'ि' | 'ी' => ("i", true), 'ु' | 'ू' => ("u", true), 'े' => ("e", true),
-            'ै' => ("ai", true), 'ो' => ("o", true), 'ौ' => ("au", true), 'ृ' => ("ri", true), '्' => ("", true),
+            'ै' => ("ai", true), 'ो' | 'ॉ' => ("o", true), 'ौ' => ("au", true), 'ृ' => ("ri", true), '्' => ("", true),
             'ं' | 'ँ' => {
                 if inherent {
                     out.push('a');
@@ -102,7 +102,9 @@ pub fn same_name(a: &str, b: &str) -> bool {
 /// Everyday words people use to call each relation.
 pub fn relation_words(rel: &str) -> &'static [&'static str] {
     let r = rel.to_lowercase();
-    let has = |k: &str| r.contains(k);
+    // Only from the start of a word: a "salesperson" is nobody's son.
+    let parts = words(&r);
+    let has = |k: &str| parts.iter().any(|w| w.starts_with(k));
     if has("grandm") || has("dadi") || has("nani") {
         &["grandma", "granny", "grandmother", "nana", "dadi", "nani", "दादी", "नानी"]
     } else if has("grandf") || has("grandp") || has("dada") {
@@ -121,15 +123,28 @@ pub fn relation_words(rel: &str) -> &'static [&'static str] {
         &["wife", "honey", "darling"]
     } else if has("husband") {
         &["husband", "honey", "darling"]
-    } else if has("daughter") {
+    } else if has("daughter") || has("granddaughter") {
         &["daughter", "beti", "बेटी"]
-    } else if has("son") {
+    } else if has("son") || has("grandson") {
         &["son", "beta", "बेटा"]
     } else if has("uncle") {
         &["uncle", "chacha", "mama", "चाचा", "मामा"]
     } else if has("aunt") {
         &["aunt", "aunty", "auntie", "chachi", "mausi", "bua", "चाची", "मौसी", "बुआ"]
+    } else if has("doctor") || has("dentist") {
+        &["doctor", "doc", "डॉक्टर", "डाक्टर"]
+    } else if has("teacher") || has("tutor") || has("professor") {
+        &["teacher", "sir", "madam", "maam", "टीचर", "सर", "मैडम", "गुरुजी"]
+    } else if has("driver") {
+        &["driver", "ड्राइवर", "ड्राईवर"]
+    } else if has("boss") || has("manager") {
+        &["boss", "manager", "sir", "madam", "बॉस", "सर", "मैडम"]
+    } else if has("coach") || has("trainer") {
+        &["coach", "trainer", "कोच"]
+    } else if has("nurse") {
+        &["nurse", "sister", "नर्स", "सिस्टर"]
     } else {
         &[]
     }
 }
+

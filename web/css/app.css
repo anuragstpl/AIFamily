@@ -58,6 +58,9 @@ button:disabled { opacity: .5; cursor: default; }
 .empty { grid-column: 1/-1; place-self: center; text-align: center; max-width: 27rem; display: grid; gap: 1rem; justify-items: center; }
 .empty p { color: var(--soft); }
 
+#groups { flex: none; }
+.ends { display: flex; justify-content: space-between; font-weight: 550; }
+
 /* Talk bar */
 .talk { display: flex; align-items: center; gap: 1rem; background: var(--wall-2); border-radius: 99px; padding: .5rem 1.3rem .5rem .5rem; }
 .mic { --level: 0; flex: none; width: 58px; height: 58px; border-radius: 50%; border: 0; background: var(--sun); color: var(--sun-ink); display: grid; place-items: center;
@@ -128,7 +131,7 @@ dialog .field input:not([type=color], [type=range]), dialog select, dialog texta
 .sheet > footer { padding: .9rem 1.4rem; display: flex; gap: .7rem; align-items: center; border-top: 1px solid var(--edge); }
 .tabs { display: flex; gap: .3rem; overflow-x: auto; padding: 3px; }
 .tabs button { background: none; border: 0; border-radius: 99px; padding: .4rem .9rem; color: var(--soft); white-space: nowrap; }
-.tabs button[aria-selected=true] { background: var(--wall-3); color: var(--ink); }
+.tabs button[aria-selected=true], .tabs button[aria-pressed=true] { background: var(--wall-3); color: var(--ink); }
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .9rem; }
 .bust { position: relative; border: 0; padding: 0; border-radius: 14px; overflow: hidden; aspect-ratio: .86; background: #e9c46a; color: #1d1712; text-align: left; width: 100%; }
 .bust canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -139,7 +142,7 @@ dialog .field input:not([type=color], [type=range]), dialog select, dialog texta
 .maker canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .maker .busy { position: absolute; inset: auto .7rem .7rem; }
 .toast { position: fixed; left: 50%; bottom: 6.5rem; translate: -50%; background: #fffaf0; color: #1d1712; padding: .75rem 1.2rem; border-radius: 14px; max-width: min(560px, calc(100vw - 2rem)); z-index: 5; }
-dialog .toast { position: sticky; bottom: 1rem; }
+dialog .toast { position: sticky; bottom: 1rem; left: 0; translate: none; width: fit-content; }
 
 @media (max-width: 900px) {
   #home { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(110px, 24vh); }

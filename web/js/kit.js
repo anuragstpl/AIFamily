@@ -7,7 +7,7 @@ export function h(tag, props = {}, ...kids) {
     if (v == null || v === false) continue;
     if (k.startsWith('on')) el[k] = v;
     else if (k === 'style') for (const [p, x] of Object.entries(v)) el.style.setProperty(p, x);
-    else if (k in el && !k.startsWith('aria') && k !== 'list') el[k] = v;
+    else if (k in el && k !== 'list') el[k] = k.startsWith('aria') ? String(v) : v;
     else el.setAttribute(k, v === true ? '' : v);
   }
   el.append(...kids.flat(9).filter(k => k != null && k !== false));

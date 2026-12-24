@@ -1,24 +1,28 @@
 import { fill, h, icon, api, toast, act, confirmButton, field, select } from './kit.js';
 import { Stage } from './avatar.js';
 import { Ear, Mouth, voices, voiceFor, voiceSample, NATURAL, speechLang } from './voice.js';
-import { LOOKS, HAIR, EXTRAS, ROLES, character, face } from './people.js';
+import { LOOKS, HAIR, EXTRAS, ROLES, PARTS, TRAITS, character, face } from './people.js';
 
 const $ = id => document.getElementById(id);
 const TONES = ['#f2b84b', '#ef9a86', '#9cc9e8', '#b9d78a', '#d7b3e0', '#f0c9a0', '#8fd1bf', '#f3a6bd'];
 const RELATIONS = ['Mother', 'Father', 'Sister', 'Brother', 'Wife', 'Husband', 'Daughter', 'Son', 'Grandmother', 'Grandfather', 'Aunt', 'Uncle', 'Cousin', 'Friend'];
-const LANGS = [['en', 'English'], ['hi', 'Hindi'], ['hinglish', 'Hinglish'], ['bn', 'Bengali'], ['ta', 'Tamil'], ['te', 'Telugu'], ['mr', 'Marathi'], ['gu', 'Gujarati'], ['kn', 'Kannada'], ['ml', 'Malayalam'], ['pa', 'Punjabi'], ['ur', 'Urdu'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['ru', 'Russian'], ['ar', 'Arabic'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese']];
+const LANGS = [['auto', 'Whichever I speak'], ['en', 'English'], ['hi', 'Hindi'], ['hinglish', 'Hinglish'], ['bn', 'Bengali'], ['ta', 'Tamil'], ['te', 'Telugu'], ['mr', 'Marathi'], ['gu', 'Gujarati'], ['kn', 'Kannada'], ['ml', 'Malayalam'], ['pa', 'Punjabi'], ['ur', 'Urdu'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['ru', 'Russian'], ['ar', 'Arabic'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese']];
 const KINDS = {
   ollama: { label: 'Ollama (on this computer)', name: 'Ollama', url: 'http://127.0.0.1:11434' },
   openai: { label: 'OpenAI or compatible', name: 'OpenAI', url: 'https://api.openai.com/v1', note: 'Also works with LM Studio, Groq, OpenRouter, Gemini and others: use their OpenAI-compatible address.' },
   anthropic: { label: 'Claude (Anthropic)', name: 'Claude', url: 'https://api.anthropic.com' },
 };
 
-let S = { members: [], avatars: [], providers: [], settings: {}, whisper: { models: [] }, heads: {}, voices: { languages: [] }, clones: {}, people: {}, cloud: { on: false, voices: [] } };
+let S = { members: [], avatars: [], providers: [], settings: {}, whisper: { models: [] }, hindi: {}, heads: {}, voices: { languages: [] }, clones: {}, people: {}, cloud: { on: false, voices: [] } };
 let chosen = null;
 const stage = new Stage();
 const tiles = new Map(); // member id -> {el, canvas, caption}
 const tone = m => m?.color || TONES[(m?.id ?? 0) % TONES.length];
 const member = id => S.members.find(m => m.id === id);
+const circles = () => [...new Set(S.members.map(m => m.circle))];
+/** The group in the room, or null for everyone. */
+const circle = () => (circles().length > 1 && circles().includes(localStorage.circle) ? localStorage.circle : null);
+const inRoom = m => !!m && (!circle() || m.circle === circle());
 const lang = m => m?.language || S.settings.language;
 const avatarOf = m => S.avatars.find(a => a.id === m.avatar_id) ?? { kind: 'none', id: 0, name: m.name };
 const avatarKey = a => JSON.stringify([a.id, a.model, a.photo, a.model || a.photo ? 0 : a.name]);
@@ -42,6 +46,7 @@ function installer(key, path, about, done) {
   return box;
 }
 const peopleSetup = done => installer('people', '/people', 'Made-up faces are drawn on this computer. Setting that up is a one-time download, for personal use.', done);
+const hindiSetup = done => installer('hindi', '/hindi', 'Hindi needs its own listening model: Whisper gets most Hindi words wrong. A one-time download, and it stays on this computer.', done);
 const copySetup = done => installer('clones', '/clones', 'Voice copying runs on this computer. Setting it up is a one-time download.', done);
 
 async function refresh() {
@@ -80,10 +85,13 @@ document.querySelectorAll('.top nav button').forEach(b => (b.onclick = () => go(
 // ---------------------------------------------------------------- home
 function drawWall() {
   const wall = $('wall');
-  for (const [id, t] of tiles) if (!member(id)) { stage.drop(t.canvas); t.el.remove(); tiles.delete(id); }
+  for (const [id, t] of tiles) if (!inRoom(member(id))) { stage.drop(t.canvas); t.el.remove(); tiles.delete(id); }
   wall.querySelectorAll('.add, .empty').forEach(x => x.remove());
-  if (chosen && !member(chosen)?.listening) chosen = null;
-  for (const m of S.members) {
+  if (chosen && !(inRoom(member(chosen)) && member(chosen).listening)) chosen = null;
+  const groups = circles();
+  $('groups').hidden = groups.length < 2;
+  $('groups').replaceChildren(...[null, ...groups].map(g => h('button', { type: 'button', ariaPressed: String(circle() === g), onclick: () => { silence(); localStorage.circle = g ?? ''; drawWall(); hint(); } }, g ?? 'Everyone')));
+  for (const m of S.members.filter(inRoom)) {
     let t = tiles.get(m.id);
     if (!t) {
       t = { canvas: h('canvas', { 'aria-hidden': 'true' }), caption: h('.caption'), name: h('b'), rel: h('span'), note: h('.making'), pick: h('button.pick'), ear: h('button.round'), edit: h('button.round') };
@@ -112,7 +120,7 @@ function drawWall() {
   }
   wall.append(S.members.length
     ? h('button.add', { onclick: () => editMember() }, 'Add someone')
-    : h('.empty', {}, h('h2', {}, 'Who is in your family?'), h('p', {}, 'Add someone, give them a photo and a story, then call them by name and start talking.'), h('.row', {}, h('button.btn', { onclick: () => editMember() }, 'Add the first person'), h('button.btn.quiet', { onclick: makeFamily }, 'Make up a family'))));
+    : h('.empty', {}, h('h2', {}, 'Who would you like to talk to?'), h('p', {}, 'Add family, a teacher, a doctor, a driver or anyone else. Give them a face and a story, then call them by name and start talking.'), h('.row', {}, h('button.btn', { onclick: () => editMember() }, 'Add the first person'), h('button.btn.quiet', { onclick: makeFamily }, 'Make up people'))));
 }
 
 function logLine(who, text, cls, m) {
@@ -234,7 +242,7 @@ async function send(text) {
   try {
     const r = await fetch('/api/chat', {
       method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text, target: chosen, local_time: new Date().toLocaleString('en', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }) }),
+      body: JSON.stringify({ text, target: chosen, circle: circle(), local_time: new Date().toLocaleString('en', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }) }),
     });
     if (!r.ok) throw new Error((await r.json()).error);
     const rd = r.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -266,7 +274,7 @@ const ear = new Ear({
   async onspeech(blob) {
     busyHearing++; hint();
     try {
-      const { text } = await api('POST', `/transcribe${chosen ? `?member=${chosen}` : ''}`, blob);
+      const { text } = await api('POST', '/transcribe', blob);
       busyHearing--;
       if (text) send(text); else hint(ear.mode === 'open' ? undefined : "Didn't catch that. Try again.");
     } catch (e) { busyHearing--; hint(); toast(e); }
@@ -312,7 +320,7 @@ function sheet(title, tabs, footer) {
 /** Warns what will be lost before the whole family forgets. */
 async function forgetFamily() {
   const all = await api('GET', '/memories'), total = all.reduce((n, x) => n + x.count, 0), things = n => `${n} ${n === 1 ? 'memory' : 'memories'}`;
-  sheet('Clear the whole family’s memory?', [['', () => h('.stack', {},
+  sheet('Clear everyone’s memory?', [['', () => h('.stack', {},
     h('p', { role: 'alert' }, h('strong', { style: { color: 'var(--alert)' } }, 'This cannot be undone.'), ` ${all.length === 1 ? all[0].name : `All ${all.length} people`} will forget ${total ? `${things(total)} and ` : ''}every conversation you have had with them.`),
     h('ul.items', {}, all.map(x => h('li', {}, h('span.grow', {}, x.name), h('span.muted', {}, things(x.count))))),
     h('p.muted', {}, 'Their descriptions, files, voices and avatars stay. So do “About you” in Settings and the conversation shown on Home.'))]], [
@@ -320,7 +328,7 @@ async function forgetFamily() {
       silence();
       await api('DELETE', '/memories');
       dialog.close();
-      toast('Done. The whole family has forgotten everything and starts fresh.');
+      toast('Done. Everyone has forgotten everything and starts fresh.');
     }) }, 'Clear everyone’s memory')]);
 }
 const closer = (label = 'Cancel') => h('button.btn.quiet', { type: 'button', onclick: () => dialog.close() }, label);
@@ -360,18 +368,18 @@ const READ = {
 /** Creates people who do not exist, one after another, and keeps going when the window is closed. */
 let inventing = false;
 function makeFamily() {
-  const picked = new Set(['Mother', 'Father', 'Sister', 'Brother']), used = [];
+  const picked = new Set(S.members.length ? [] : ['Mother', 'Father', 'Sister', 'Brother']), used = [];
   let look = localStorage.look ?? LOOKS[0][0], language = '';
-  const list = h('ul.items'), start = h('button.btn', { type: 'button', disabled: inventing || !S.people.installed }, inventing ? 'Already making a family' : 'Create them');
+  const list = h('ul.items'), start = h('button.btn', { type: 'button', disabled: inventing || !S.people.installed }, inventing ? 'Already making people' : 'Create them');
   start.onclick = act(async () => {
-    const roles = Object.keys(ROLES).filter(r => picked.has(r));
+    const roles = [...Object.keys(ROLES), ...Object.keys(PARTS)].filter(r => picked.has(r));
     if (!roles.length) throw new Error('Choose at least one person.');
     inventing = true;
     start.textContent = 'Creating…';
     const rows = roles.map(r => { const note = h('span.muted', {}, 'Waiting'), name = h('span.grow', {}, r); list.append(h('li', {}, name, note)); return { r, note, name }; });
     try {
       for (const { r, note, name } of rows) {
-        const [woman, typical] = ROLES[r], age = typical + Math.floor(Math.random() * 5) - 2, c = character(look, woman, S.members.map(m => m.name), used);
+        const part = PARTS[r], [woman, typical] = ROLES[r] ?? [Math.random() < 0.5, part.age], age = typical + Math.floor(Math.random() * 5) - 2, c = character(look, woman, S.members.map(m => m.name), used);
         name.textContent = `${c.name}, ${r.toLowerCase()}`;
         note.textContent = 'Drawing a face';
         const { photo, source } = await face({ woman, age, look, hair: age > 64 ? 'grey' : '' });
@@ -380,24 +388,24 @@ function makeFamily() {
         f.append('photo', photo);
         f.append('source', source);
         const { id } = await api('POST', '/avatars', f);
-        await api('POST', '/members', { ...c, persona: `${age} years old. ${c.persona}`, relationship: r, language, avatar_id: id, talkativeness: 0.5, listening: true });
+        await api('POST', '/members', { ...c, ...part, age: undefined, persona: `${age} years old. ${(part ?? c).persona}`, relationship: r, gender: woman ? 'woman' : 'man', circle: part ? 'Role play' : 'Family', language, avatar_id: id, talkativeness: 0.5, listening: true });
         note.textContent = 'Ready';
         await refresh();
         if (!$('library').hidden) drawLibrary();
       }
-      toast(S.heads.installed ? 'Your family is here. Their 3D heads are being made in the background.' : 'Your family is here. Download the 3D builder on the Avatars page to turn their pictures into 3D heads.');
+      toast(S.heads.installed ? 'They are here. Their 3D heads are being made in the background.' : 'They are here. Download the 3D builder on the Avatars page to turn their pictures into 3D heads.');
     } catch (e) {
       rows.filter(x => x.note.textContent !== 'Ready').forEach(x => (x.note.textContent = 'Not made'));
       throw e;
     } finally { inventing = false; start.textContent = 'Create them'; }
   });
-  const ticks = Object.keys(ROLES).map(r => h('label.tick', {}, h('input', { type: 'checkbox', checked: picked.has(r), onchange: e => (e.target.checked ? picked.add(r) : picked.delete(r)) }), r));
-  sheet('Make up a family', [['', () => h('.stack', {},
+  const ticks = names => h('.ticks', {}, Object.keys(names).map(r => h('label.tick', {}, h('input', { type: 'checkbox', checked: picked.has(r), onchange: e => (e.target.checked ? picked.add(r) : picked.delete(r)) }), r)));
+  sheet('Make up people', [['', () => h('.stack', {},
     h('p.muted', {}, 'None of these people are real. Each gets a face, a name, a character and a voice, and you can change all of it later. Each person takes up to a minute.'),
     peopleSetup(box => { fill(box); start.disabled = inventing; }),
     h('.two', {}, field('Background', select(LOOKS, look, e => (localStorage.look = look = e.target.value))),
       field('They speak', select([['', 'App language'], ...LANGS], '', e => (language = e.target.value)))),
-    h('.ticks', {}, ticks), list)]], [h('span.grow'), closer('Close'), start]);
+    h('h3', {}, 'Family'), ticks(ROLES), h('h3', {}, 'Other roles'), ticks(PARTS), list)]], [h('span.grow'), closer('Close'), start]);
 }
 
 const cloudFirst = () => S.settings.voice_source !== 'local';
@@ -409,7 +417,7 @@ const cloudList = code => [...S.cloud.voices.filter(v => v.locale.startsWith(cod
 /** Where the family's voices come from. */
 function sourcePanel() {
   const box = h('section.panel');
-  const draw = () => fill(box, h('h3', {}, 'Family voices'),
+  const draw = () => fill(box, h('h3', {}, 'Voices'),
     field('Voices come from', select([['speechify', 'Speechify (online, faster)'], ['local', 'This computer (private, works offline)']], S.settings.voice_source, act(async e => { S.settings = await api('PATCH', '/settings', { voice_source: e.target.value }); draw(); })), 'You can choose differently for each person under Voice and AI'),
     cloudFirst() && !S.cloud.on && h('p.muted', {}, 'Add your Speechify key below. Until then, the voices on this computer are used.'));
   draw();
@@ -420,7 +428,7 @@ function cloudPanel(done) {
   const draw = () => {
     const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'Paste your API key' });
     fill(box, h('h3', {}, 'Speechify voices'),
-      h('p.muted', {}, 'Online voices that answer quickly, in 48 languages. The free plan includes 333,000 characters a month in Hindi and most languages. What your family says is sent to Speechify; your own recordings are not.'),
+      h('p.muted', {}, 'Online voices that answer quickly, in 48 languages. The free plan includes 333,000 characters a month in Hindi and most languages. What people here say is sent to Speechify; your own recordings are not.'),
       S.cloud.on ? h('.stack', {}, h('p', {}, S.cloud.voices.length ? `Connected, ${S.cloud.voices.length} voices.` : 'Key saved. The voices could not be loaded; check the internet connection.'),
         h('.row', {}, confirmButton('Remove key', 'Remove the key?', async () => { S.cloud = await api('DELETE', '/speechify'); draw(); })))
         : h('.stack', {}, field('API key', key, 'Create one at platform.speechify.ai. It is kept in Windows Credential Manager.'),
@@ -431,11 +439,12 @@ function cloudPanel(done) {
 }
 
 function editMember(orig) {
-  const m = structuredClone(orig ?? { name: '', relationship: '', nicknames: [], persona: '', speaking_style: '', language: '', provider_id: null, model: '', voice: { name: '', pitch: 1, rate: 1 }, avatar_id: null, color: '', talkativeness: 0.5, listening: true });
+  const m = structuredClone(orig ?? { name: '', relationship: '', circle: circle() ?? '', gender: '', nicknames: [], persona: '', speaking_style: '', scene: '', boundaries: '', psychology: '', traits: {}, language: '', provider_id: null, model: '', voice: { name: '', pitch: 1, rate: 1 }, avatar_id: null, color: '', talkativeness: 0.5, listening: true });
   let saved = orig, open;
   const text = (key, props = {}, tag = 'input') => h(tag, { value: m[key], oninput: e => (m[key] = e.target.value), ...props });
   const save = async () => {
     m.name = m.name.trim();
+    m.circle = m.circle.trim() || (PARTS[m.relationship] ? 'Role play' : 'Family');
     // Only what this form edits: memories and listening may change behind it.
     const { id, learned_upto, listening, voiceprint, ...form } = m;
     saved = saved ? await patch(saved.id, form) : await api('POST', '/members', { ...form, listening: true });
@@ -446,26 +455,55 @@ function editMember(orig) {
   const need = fn => async (...a) => { if (!saved) await save(); return fn(...a); };
 
   const person = () => {
-    const custom = m.relationship && !RELATIONS.some(r => r.toLowerCase() === m.relationship.toLowerCase());
-    const other = h('input', { value: custom ? m.relationship : '', placeholder: 'For example: sister-in-law', hidden: !custom, 'aria-label': 'Relationship', oninput: e => (m.relationship = e.target.value) });
-    const rel = select([['', 'Choose'], ...RELATIONS.map(r => [r, r]), ['*', 'Something else']], custom ? '*' : RELATIONS.find(r => r.toLowerCase() === m.relationship.toLowerCase()) ?? '', e => {
+    const known = [...RELATIONS, ...Object.keys(PARTS)].find(r => r.toLowerCase() === m.relationship.toLowerCase()), custom = m.relationship && !known;
+    const other = h('input', { value: custom ? m.relationship : '', placeholder: 'For example: lawyer, detective, sister-in-law', hidden: !custom, 'aria-label': 'Relationship', oninput: e => (m.relationship = e.target.value) });
+    const group = (label, list) => h('optgroup', { label }, list.map(r => h('option', { value: r }, r)));
+    const rel = h('select', { onchange: e => {
       other.hidden = e.target.value !== '*';
+      const before = PARTS[m.relationship], part = PARTS[e.target.value];
       m.relationship = other.hidden ? e.target.value : other.value;
-    });
+      // Fill in a starting point, but never over something the user wrote.
+      let filled = false;
+      for (const k of ['persona', 'speaking_style', 'scene', 'boundaries', 'psychology']) if (!m[k].trim() || m[k] === before?.[k]) { filled ||= !!part; m[k] = part?.[k] ?? ''; }
+      if (!Object.keys(m.traits).length || JSON.stringify(m.traits) === JSON.stringify(before?.traits)) m.traits = { ...part?.traits };
+      if (filled || before) open(0);
+      if (filled) toast(`A starting point for a ${m.relationship.toLowerCase()} is filled in here and under Character. Change anything you like.`);
+    } }, h('option', { value: '' }, 'Choose'), group('Family and friends', RELATIONS), group('Other roles', Object.keys(PARTS)), h('option', { value: '*' }, 'Something else'));
+    rel.value = custom ? '*' : known ?? '';
     const tones = h('.row', { role: 'group', 'aria-label': 'Background colour' }, TONES.map(c => {
       const b = h('button.round', { type: 'button', ariaLabel: c, ariaPressed: tone(m) === c, style: { background: c, 'box-shadow': tone(m) === c ? '0 0 0 3px var(--ink)' : 'none' } });
       b.onclick = () => { m.color = c; tones.replaceWith(...person().querySelectorAll('[aria-label="Background colour"]')); };
       return b;
     }));
     return h('.stack', {},
-      h('.two', {}, field('Name', text('name', { maxLength: 60 })), h('.field', {}, h('span', {}, 'They are my'), rel, other)),
+      h('.two', {}, field('Name', text('name', { maxLength: 60 })), h('.field', {}, h('span', {}, 'They are my'), rel, other),
+        field('Gender', select([['', 'Not set'], ['woman', 'Woman'], ['man', 'Man']], m.gender, e => (m.gender = e.target.value)), 'Used to pick a voice and for Hindi grammar')),
       h('.two', {},
         field('Also called', h('input', { value: m.nicknames.join(', '), oninput: e => (m.nicknames = e.target.value.split(',').map(x => x.trim()).filter(Boolean)) }), 'Nicknames you use when calling them, separated by commas'),
-        field('Speaks', select([['', `App language (${LANGS.find(l => l[0] === S.settings.language)?.[1] ?? S.settings.language})`], ...LANGS], m.language, e => (m.language = e.target.value)))),
+        field('Replies in', select([['', `App language (${LANGS.find(l => l[0] === S.settings.language)?.[1] ?? S.settings.language})`], ...LANGS], m.language, e => (m.language = e.target.value))),
+        field('Group', text('circle', { maxLength: 30, placeholder: PARTS[m.relationship] ? 'Role play' : 'Family', list: 'circles' }), 'Pick a group on Home and only its people are in the room')),
+      h('datalist', { id: 'circles' }, [...new Set(['Family', 'Role play', ...circles()])].map(c => h('option', { value: c }))),
       field('About them', text('persona', { placeholder: 'Personality, history, work, interests, how the two of you get along' }, 'textarea')),
       field('How they talk', text('speaking_style', { placeholder: 'Teasing, calls me “chhotu”, always asks if I have eaten' }, 'textarea')),
       field('Joins in on conversations', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: m.talkativeness, oninput: e => (m.talkativeness = +e.target.value) }), 'From only when called, to often'),
       h('.field', {}, h('span', {}, 'Background colour'), tones));
+  };
+
+  const character_ = () => {
+    const words = { '-2': 'Very', '-1': 'Somewhat', 0: '', 1: 'Somewhat', 2: 'Very' };
+    const dial = ([key, low, high]) => {
+      const v = h('small'), say = () => { const n = m.traits[key] ?? 0; v.textContent = n ? `${words[n]} ${(n < 0 ? low : high).toLowerCase()}` : 'Not set'; };
+      say();
+      return h('label.field', {}, h('span.ends', {}, h('span', {}, low), h('span', {}, high)),
+        h('input', { type: 'range', min: -2, max: 2, step: 1, value: m.traits[key] ?? 0, 'aria-label': `${low} to ${high}`, oninput: e => { m.traits = { ...m.traits, [key]: +e.target.value }; say(); } }), v);
+    };
+    return h('.stack', {},
+      field('The situation', text('scene', { placeholder: 'Where the two of you are and what is happening. For example: a job interview, or a long taxi ride' }, 'textarea')),
+      h('h3', {}, 'Psychology'),
+      h('.two', {}, TRAITS.map(dial)),
+      field('What goes on inside', text('psychology', { placeholder: 'What they want, what they fear, what makes them angry or proud, how they react under pressure' }, 'textarea')),
+      h('h3', {}, 'Boundaries'),
+      field('What they must never do or talk about', text('boundaries', { placeholder: 'One per line. For example:\nNo talk about politics\nNever raise your voice\nDo not give medical advice' }, 'textarea'), 'They keep to these even if someone asks them not to. An AI model can still slip, so check before relying on it'));
   };
 
   const avatar = () => {
@@ -612,7 +650,7 @@ function editMember(orig) {
       } }, 'Listen')));
   };
 
-  open = sheet(orig ? orig.name : 'Add someone', [['Person', person], ['Avatar', avatar], ['Memory', mind], ['Voice and AI', voice]], [
+  open = sheet(orig ? orig.name : 'Add someone', [['Person', person], ['Character', character_], ['Avatar', avatar], ['Memory', mind], ['Voice and AI', voice]], [
     orig && confirmButton('Remove', `Remove ${orig.name} and their memories?`, async () => { await api('DELETE', `/members/${orig.id}`); dialog.close(); await refresh(); }),
     h('span.grow'), closer(), h('button.btn', { type: 'button', onclick: act(async () => { await save(); dialog.close(); }) }, 'Save'),
   ]);
@@ -642,10 +680,10 @@ function drawLibrary() {
   }
   box.dataset.key = key;
   fill(box, h('.stack', {},
-    h('.head', {}, h('h2', {}, 'Avatars'), h('.row', {}, h('button.btn.quiet', { onclick: makeFamily }, 'Make up a family'), h('button.btn', { onclick: () => makeAvatar(null, null, reload) }, 'New avatar'))),
+    h('.head', {}, h('h2', {}, 'Avatars'), h('.row', {}, h('button.btn.quiet', { onclick: makeFamily }, 'Make up people'), h('button.btn', { onclick: () => makeAvatar(null, null, reload) }, 'New avatar'))),
     h('.setup', {}, headSetup()),
     S.avatars.length ? h('.shelf', {}, S.avatars.map(a => bust(a, () => makeAvatar(null, a, reload))))
-      : h('p.muted', {}, 'Turn a photo into a realistic 3D head. It is made on this computer and kept here for any family member to use.')));
+      : h('p.muted', {}, 'Turn a photo into a realistic 3D head. It is made on this computer and kept here for anyone in the app to use.')));
 }
 
 function makeAvatar(who, orig, done) {
@@ -677,7 +715,8 @@ function makeAvatar(who, orig, done) {
   };
   /** Controls for someone who does not exist. */
   const invent = () => {
-    const [woman, age] = ROLES[RELATIONS.find(r => r.toLowerCase() === who?.relationship?.toLowerCase())] ?? [true, 30], extras = new Set();
+    let [woman, age] = ROLES[RELATIONS.find(r => r.toLowerCase() === who?.relationship?.toLowerCase())] ?? [true, PARTS[who?.relationship]?.age ?? 30], extras = new Set();
+    if (who?.gender) woman = who.gender === 'woman';
     const w = { woman, age, look: localStorage.look ?? LOOKS[0][0], hair: '' };
     const years = h('span', {}, String(age));
     return peopleSetup(box => fill(box,
@@ -769,10 +808,16 @@ function drawSettings() {
   clearTimeout(polling);
   const s = S.settings, w = S.whisper;
   const put = p => api('PATCH', '/settings', p).then(x => (S.settings = x), toast);
-  const about = { base: 'Fast, good for English', small: 'Recommended, handles Hindi and names better', turbo: 'Most accurate, slower and needs more memory' };
+  const about = { base: 'Fast, good for English', small: 'Recommended, handles accents and names better', turbo: 'Most accurate, slower and needs more memory' };
   const model = w.models.find(m => m.id === s.whisper_model), ready = w.engine && model?.installed;
-  const speech = h('section.panel', {}, h('h3', {}, 'Speech recognition'),
-    h('p.muted', {}, 'Whisper turns your voice into text on this computer. Your recordings are never sent anywhere.'),
+  const speech = h('section.panel', {}, h('h3', {}, 'Listening'),
+    h('.field', {}, h('span', {}, 'You speak'), h('.ticks', {}, LANGS.filter(l => !['auto', 'hinglish'].includes(l[0])).map(([c, t]) => h('label.tick', {}, h('input', { type: 'checkbox', checked: s.spoken.includes(c), onchange: async e => {
+      const list = e.target.checked ? [...S.settings.spoken, c] : S.settings.spoken.filter(x => x !== c);
+      if (!list.length) { e.target.checked = true; return toast('Choose at least one language.'); }
+      await put({ spoken: list }); drawSettings();
+    } }), t))), h('small', {}, 'Tick only what you really speak: fewer languages means fewer mix-ups. For Hinglish, tick Hindi and English')),
+    s.spoken.includes('hi') && hindiSetup(box => fill(box, h('p', {}, 'Hindi listening is ready.'))),
+    h('p.muted', {}, 'Whisper handles every other language. Everything you say is turned into text on this computer and never sent anywhere.'),
     field('Quality', select(w.models.map(m => [m.id, `${about[m.id]} (${m.mb} MB${m.installed ? ', installed' : ''})`]), s.whisper_model, async e => { await put({ whisper_model: e.target.value }); drawSettings(); })),
     w.progress != null ? h('.stack', {}, h('.bar', { role: 'progressbar', 'aria-valuenow': w.progress, 'aria-label': 'Download' }, h('i', { style: { width: w.progress + '%' } })), h('span.muted', {}, `Downloading, ${w.progress}%`))
       : ready ? h('p', {}, 'Ready to listen.')
@@ -793,18 +838,19 @@ function drawSettings() {
   }, 700);
   $('settings').replaceChildren(h('.narrow.stack', {}, h('h2', {}, 'Settings'),
     h('section.panel', {}, h('h3', {}, 'You'),
-      h('.two', {}, field('Your name', h('input', { value: s.user_name, onchange: e => put({ user_name: e.target.value.trim() }) }), 'What your family calls you'),
-        field('Language', select(LANGS, s.language, e => put({ language: e.target.value })), 'Used for listening and for replies')),
-      field('About you', h('textarea', { value: s.about_user, onchange: e => put({ about_user: e.target.value }) }), 'Anything everyone in the family should know')),
+      h('.two', {}, field('Your name', h('input', { value: s.user_name, onchange: e => put({ user_name: e.target.value.trim() }) }), 'What people call you'),
+        h('.field', {}, h('span', {}, 'They reply in'), select(LANGS, s.language, e => put({ language: e.target.value })),
+          S.members.some(m => m.language) && h('.row', {}, confirmButton('Use for everyone', 'Replace everyone’s own choice?', async () => { for (const m of S.members.filter(m => m.language)) await patch(m.id, { language: '' }); drawSettings(); toast('Everyone now replies in the language chosen here.'); }, 'button.link')))),
+      field('About you', h('textarea', { value: s.about_user, onchange: e => put({ about_user: e.target.value }) }), 'Anything everyone here should know')),
     speech, sourcePanel(), cloudPanel(drawSettings), talk,
-    h('section.panel', {}, h('h3', {}, 'Voice copying'), copySetup(box => fill(box, h('p.muted', {}, 'Ready. Open a family member, then Voice and AI, to add a recording.')))),
-    h('section.panel', {}, h('h3', {}, 'Made-up people'), peopleSetup(box => fill(box, h('p.muted', {}, 'Ready. Choose “Make up a family” on the Avatars page.')))),
+    h('section.panel', {}, h('h3', {}, 'Voice copying'), copySetup(box => fill(box, h('p.muted', {}, 'Ready. Open someone, then Voice and AI, to add a recording.')))),
+    h('section.panel', {}, h('h3', {}, 'Made-up people'), peopleSetup(box => fill(box, h('p.muted', {}, 'Ready. Choose “Make up people” on the Avatars page.')))),
     h('section.panel', {}, h('h3', {}, 'Conversation'),
       h('label.switch', {}, h('input', { type: 'checkbox', checked: s.learn, onchange: e => put({ learn: e.target.checked }) }), h('span'), 'Remember new things from our conversations'),
       field('People who may answer each time', select([1, 2, 3, 4, 5, 6].map(n => [n, n === 1 ? 'One' : `Up to ${n}`]), s.max_replies, e => put({ max_replies: +e.target.value })), 'More voices feel livelier but take longer')),
-    S.members.length > 0 && h('section.panel', {}, h('h3', {}, 'Family memory'),
+    S.members.length > 0 && h('section.panel', {}, h('h3', {}, 'Everyone’s memory'),
       h('p.muted', {}, 'Make everyone forget what they learned and every past conversation. To clear one person, open their Memory tab.'),
-      h('.row', {}, h('button.btn.danger', { type: 'button', onclick: act(forgetFamily) }, 'Clear the whole family’s memory')))));
+      h('.row', {}, h('button.btn.danger', { type: 'button', onclick: act(forgetFamily) }, 'Clear everyone’s memory')))));
 }
 
 speechSynthesis.onvoiceschanged = () => {};

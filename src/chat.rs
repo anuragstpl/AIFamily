@@ -69,7 +69,7 @@ impl Drop for Partial {
     }
 }
 
-pub fn turn(app: Arc<App>, text: String, target: Option<i64>, local_time: String) -> impl Stream<Item = Event> + Send {
+pub fn turn(app: Arc<App>, text: String, target: Option<i64>, circle: Option<String>, local_time: String) -> impl Stream<Item = Event> + Send {
     // Claiming the floor makes any turn still in progress stop.
     let mine = app.floor.send_replace_with();
     async_stream::stream! {
@@ -80,7 +80,7 @@ pub fn turn(app: Arc<App>, text: String, target: Option<i64>, local_time: String
         let setup = (|| -> Result<_> {
             let s = app.store.settings()?;
             let all = app.store.list::<Member>()?;
-            let present: Vec<Member> = all.iter().filter(|m| m.listening).cloned().collect();
+            let present: Vec<Member> = all.iter().filter(|m| m.listening && circle.as_ref().is_none_or(|c| *c == m.circle)).cloned().collect();
             let mut recent: Vec<i64> = vec![];
             for m in app.store.messages(None, 0, 30)?.iter().rev() {
                 if let Some(id) = m.speaker_id.filter(|id| !recent.contains(id)) { recent.push(id); }
@@ -101,12 +101,16 @@ pub fn turn(app: Arc<App>, text: String, target: Option<i64>, local_time: String
             let called = present.iter().any(|m| plan.direct.contains(&m.id) && director::mentions(m, &text));
             if !called { plan.direct = vec![t]; plan.mentioned.retain(|m| *m != t); }
         }
-        let away: Vec<&str> = all.iter().filter(|m| !m.listening && director::mentions(m, &text)).map(|m| m.name.as_str()).collect();
+        let gone = |here: bool| all.iter().filter(|m| !heard.contains(&m.id) && m.listening == here && director::mentions(m, &text)).collect::<Vec<_>>();
+        let away: Vec<&str> = gone(false).iter().map(|m| m.name.as_str()).collect();
+        for m in gone(true) {
+            yield Event::Notice { text: format!("{} is in {}. Switch to that group, or to Everyone, to talk to them.", m.name, m.circle) };
+        }
         if !away.is_empty() {
             yield Event::Notice { text: format!("{} can't hear you right now. Turn listening on to bring them in.", away.join(" and ")) };
         }
         if present.is_empty() {
-            yield Event::Notice { text: "Nobody is listening. Turn listening on for someone first.".into() };
+            yield Event::Notice { text: "Nobody here is listening. Turn listening on for someone first.".into() };
             yield Event::Done;
             return;
         }
@@ -199,6 +203,7 @@ fn prepare(app: &App, me: &Member, present: &[Member], s: &Settings, cue: Cue, l
         background: relevant_chunks(&app.store.chunks(me.id)?, &topic, 4),
         memories: relevant_memories(&app.store.memories(me.id)?, &topic, 14),
         local_time,
+        said: history.iter().rev().find(|m| m.speaker_id.is_none()).map_or("", |m| m.text.as_str()),
         cue,
     });
     Ok((system, turns(me.id, &history)))

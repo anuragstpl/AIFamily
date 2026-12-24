@@ -3,7 +3,7 @@ use crate::store::*;
 use crate::{App, chat, llm, persona};
 use anyhow::{Context, anyhow};
 use axum::body::{Body, Bytes};
-use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Request, State};
 use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -70,6 +70,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/voices", get(voices_status).post(voices_install))
         .route("/api/heads", get(heads_status).post(heads_install))
         .route("/api/whisper", get(whisper_status).post(whisper_install))
+        .route("/api/hindi", get(hindi_status).post(hindi_install))
         .route("/media/{file}", get(media))
         .fallback(get(asset))
         .layer(DefaultBodyLimit::max(80 << 20))
@@ -145,6 +146,7 @@ async fn state(State(app): S) -> Res {
         "providers": app.store.list::<Provider>()?,
         "settings": app.store.settings()?,
         "whisper": app.whisper.status(),
+        "hindi": app.hindi.status(),
         "heads": app.heads.status(),
         "voices": app.speech.status(),
         "clones": app.clones.status(),
@@ -166,7 +168,7 @@ async fn settings(State(app): S, Json(p): Json<Value>) -> Res<Json<Settings>> {
 // ---- members
 fn check(m: &Member) -> anyhow::Result<()> {
     anyhow::ensure!(!m.name.trim().is_empty(), "Give this person a name.");
-    anyhow::ensure!(!m.relationship.trim().is_empty(), "Choose how this person is related to you.");
+    anyhow::ensure!(!m.relationship.trim().is_empty(), "Choose who this person is to you.");
     Ok(())
 }
 async fn member_add(State(app): S, Json(mut m): Json<Member>) -> Res<Json<Member>> {
@@ -435,6 +437,9 @@ struct Say {
     text: String,
     #[serde(default)]
     target: Option<i64>,
+    /// Only this group is in the room; everyone when missing.
+    #[serde(default)]
+    circle: Option<String>,
     #[serde(default)]
     local_time: String,
 }
@@ -444,7 +449,7 @@ async fn say(State(app): S, Json(q): Json<Say>) -> Res<Response> {
         return Err(anyhow!("Say something first.").into());
     }
     app.touch();
-    let events = chat::turn(app, text, q.target, q.local_time.chars().take(80).collect())
+    let events = chat::turn(app, text, q.target, q.circle, q.local_time.chars().take(80).collect())
         .map(|e| serde_json::to_string(&e).map(|s| s + "\n"));
     Ok(([(header::CONTENT_TYPE, "application/x-ndjson")], Body::from_stream(events)).into_response())
 }
@@ -454,41 +459,38 @@ async fn stop(State(app): S) -> Res {
 }
 
 // ---- speech
-#[derive(Deserialize)]
-struct Hearing {
-    /// Who is being spoken to, if someone was picked.
-    member: Option<i64>,
-}
 /// The microphone was switched on: get ready, and leave the computer free.
 async fn awake(State(app): S) -> Res {
     app.touch();
-    let id = app.store.settings()?.whisper_model;
+    let s = app.store.settings()?;
+    if s.spoken.iter().any(|l| l == "hi") {
+        app.hindi.warm();
+    }
+    let id = s.whisper_model;
     tokio::spawn(async move { app.whisper.warm(&id).await });
     Ok(Json(json!({})))
 }
-async fn transcribe(State(app): S, Query(q): Query<Hearing>, wav: Bytes) -> Res {
+async fn transcribe(State(app): S, wav: Bytes) -> Res {
     if !wav.starts_with(b"RIFF") {
         return Err(anyhow!("Expected WAV audio.").into());
     }
     let s = app.store.settings()?;
     app.touch();
-    let family = app.store.list::<Member>()?;
-    // People mix languages: the user may speak the app's, or that of whoever is being spoken to.
-    let theirs = family.iter().filter(|m| q.member.is_none_or(|id| id == m.id)).map(|m| m.language.as_str());
-    let mut langs: Vec<&str> = vec![];
-    for l in std::iter::once(s.language.as_str()).chain(theirs).filter(|l| !l.is_empty()) {
-        let l = if l == "hinglish" { "hi" } else { l };
-        if !langs.contains(&l) {
-            langs.push(l);
-        }
+    // What the user speaks, not what the others answer in: Hindi forced through English comes out as nonsense.
+    let langs: Vec<&str> = if s.spoken.is_empty() { vec!["en", "hi"] } else { s.spoken.iter().map(String::as_str).collect() };
+    let lang = app.whisper.language(&wav, &s.whisper_model, &langs).await?;
+    if lang == "hi" && app.hindi.installed() {
+        let text = app.hindi.hear(wav.to_vec()).await?;
+        app.touch();
+        return Ok(Json(json!({ "text": text, "language": lang })));
     }
-    let names: Vec<String> = family.iter().cloned().flat_map(|m| std::iter::once(m.name).chain(m.nicknames)).collect();
+    let names: Vec<String> = app.store.list::<Member>()?.into_iter().flat_map(|m| std::iter::once(m.name).chain(m.nicknames)).collect();
     let hint = if names.is_empty() { String::new() } else { format!("{}.", names.join(", ")) };
-    let text = app.whisper.transcribe(wav.to_vec(), &s.whisper_model, &langs, &hint).await?;
+    let text = app.whisper.transcribe(wav.to_vec(), &s.whisper_model, lang, &hint).await?;
     app.touch();
     // On near-silence whisper can echo the hint back.
     let echo = !hint.is_empty() && text.trim_end_matches('.') == hint.trim_end_matches('.') && names.len() > 1;
-    Ok(Json(json!({ "text": if echo { "" } else { &text } })))
+    Ok(Json(json!({ "text": if echo { "" } else { &text }, "language": lang })))
 }
 #[derive(Deserialize)]
 struct Line {
@@ -633,6 +635,16 @@ async fn heads_install(State(app): S) -> Res {
 }
 async fn whisper_status(State(app): S) -> Res {
     Ok(Json(json!(app.whisper.status())))
+}
+async fn hindi_status(State(app): S) -> Res {
+    Ok(Json(app.hindi.status()))
+}
+async fn hindi_install(State(app): S) -> Res {
+    if app.hindi.progress.begin() {
+        let a = app.clone();
+        tokio::spawn(async move { a.hindi.install().await });
+    }
+    Ok(Json(app.hindi.status()))
 }
 #[derive(Deserialize)]
 struct Install {

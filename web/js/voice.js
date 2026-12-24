@@ -108,17 +108,19 @@ const FEMALE = /female|zira|hazel|susan|kalpana|heera|neerja|swara|aria|jenny|li
 const MALE = /\bmale|david|mark|george|hemant|ravi|prabhat|madhur|guy|ryan|james|pablo|paul|stefan|cosimo|ichiro|kangkang|daniel|alex/i;
 const WOMAN = /mother|mom|mum|sister|wife|daughter|aunt|grandma|grandmother|girlfriend|niece|dadi|nani/i;
 const MAN = /father|dad|brother|husband|\bson\b|uncle|grandpa|grandfather|boyfriend|nephew|dada|nana/i;
-export const speechLang = l => (l === 'hinglish' ? 'hi' : l || 'en');
+export const speechLang = l => (l === 'hinglish' || l === 'auto' ? 'hi' : l || 'en');
 
 export const voices = () => speechSynthesis.getVoices();
 /** The natural voices: five women, then five men. */
 export const NATURAL = ['Asha', 'Clara', 'Leela', 'Nora', 'Tara', 'Arjun', 'Ben', 'Dev', 'Owen', 'Ravi'].map((label, id) => ({ id, label, name: `natural:${id}`, woman: id < 5 }));
 
 /** The language a line is really in: someone who speaks Hindi may still answer in English, and the other way round. */
+const SCRIPTS = [['bn', /[\u0980-\u09ff]/], ['pa', /[\u0a00-\u0a7f]/], ['gu', /[\u0a80-\u0aff]/], ['ta', /[\u0b80-\u0bff]/], ['te', /[\u0c00-\u0c7f]/], ['kn', /[\u0c80-\u0cff]/], ['ml', /[\u0d00-\u0d7f]/], ['ur', /[\u0600-\u06ff]/]];
 const LATIN = /^[\u0000-\u024f\u1e00-\u206f\u20a0-\u20bf]*$/;
 export function lineLang(language, text = '') {
   const code = speechLang(language);
   if (/[\u0900-\u097f]/.test(text)) return code === 'mr' ? 'mr' : 'hi';
+  if (language === 'auto') return SCRIPTS.find(s => s[1].test(text))?.[0] ?? 'en';
   if (language !== 'hinglish' && /[a-z]/i.test(text) && LATIN.test(text) && /^(hi|bn|ta|te|mr|gu|kn|ml|pa|ur|ru|ar|ja|ko|zh)$/.test(code)) return 'en';
   return code;
 }
@@ -126,7 +128,7 @@ export function lineLang(language, text = '') {
 /** `natural` is the engine's status; its voices win whenever they know the language. `copier` gives them a copied voice.
  * A voice name is '' (as the family setting says), 'cloud', 'cloud:<id>', 'local', 'natural:<n>', 'copy' or a Windows voice. */
 export function voiceFor(member, language, rank, natural, copier, cloud, text) {
-  const { name, pitch, rate } = member.voice, code = lineLang(language, text), woman = WOMAN.test(member.relationship), man = MAN.test(member.relationship);
+  const { name, pitch, rate } = member.voice, code = lineLang(language, text), woman = member.gender ? member.gender === 'woman' : WOMAN.test(member.relationship), man = member.gender ? member.gender === 'man' : MAN.test(member.relationship);
   const all = voices(), named = all.find(v => v.name === name);
   if (named) return { voice: named, pitch, rate };
   const mine = name === 'copy' && member.voiceprint && copier?.installed;

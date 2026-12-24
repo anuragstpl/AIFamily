@@ -291,3 +291,45 @@ async fn the_whole_family_can_forget_at_once() {
     }
     assert_eq!(h.app.store.messages(None, 0, 80).unwrap().len(), 1, "the visible conversation stays");
 }
+
+#[tokio::test]
+async fn a_character_brings_psychology_and_boundaries_to_the_prompt() {
+    let (llm, log) = model(|_| "Aha.".into()).await;
+    let h = home(&llm).await;
+    let r = h.http.post(format!("{}/api/members", h.url)).json(&json!({
+        "name": "Verma", "relationship": "Doctor", "gender": "woman", "circle": "Clinic", "scene": "A check-up.",
+        "psychology": "Hates being rushed.", "traits": {"calm": 2, "gentle": -1, "strict": 0, "unknown": 1},
+        "boundaries": "Never name a medicine."
+    })).send().await.unwrap();
+    assert!(r.status().is_success());
+    h.say("डॉक्टर मुझे बुखार है").await;
+    let q = log.lock().unwrap()[0].clone();
+    let s = system(&q);
+    for part in ["Sam's Doctor, a woman", "A check-up.", "Very calm and steady", "Somewhat blunt and direct", "Hates being rushed.", "speech recognition"] {
+        assert!(s.contains(part), "{part} is missing from {s}");
+    }
+    assert!(!s.contains("strict") && !s.contains("unknown"));
+    assert!(s.contains("Reply in Hindi"));
+    h.say("Doctor, can we speak English?").await;
+    assert!(system(log.lock().unwrap().last().unwrap()).contains("Reply in English"));
+    // Boundaries come last, after every other section.
+    assert!(s.rfind("\n## ").unwrap() < s.find("Never name a medicine.").unwrap());
+}
+
+#[tokio::test]
+async fn only_the_chosen_group_is_in_the_room() {
+    let (llm, _) = model(|_| "Yes?".into()).await;
+    let h = home(&llm).await;
+    let mom = h.add("Sunita", "Mother", 1.0);
+    let doc = h.app.store.insert(Member { circle: "Clinic".into(), ..person(0, "Verma", "Doctor") }).unwrap();
+    assert_eq!(mom.circle, "Family");
+    let say = |text: &'static str| {
+        let r = h.http.post(format!("{}/api/chat", h.url)).json(&json!({"text": text, "circle": "Clinic"})).send();
+        async { r.await.unwrap().text().await.unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect::<Vec<Value>>() }
+    };
+    let ev = say("hello").await;
+    assert_eq!(spoken(&ev).iter().map(|s| s.0).collect::<Vec<_>>(), [doc.id]);
+    assert!(h.app.store.messages(Some(mom.id), 0, 9).unwrap().is_empty());
+    let ev = say("Sunita, are you there?").await;
+    assert!(ev.iter().any(|e| e["type"] == "notice" && e["text"].as_str().unwrap().contains("Sunita is in Family")));
+}

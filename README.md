@@ -1,6 +1,6 @@
 # AI Family
 
-A Windows desktop app where your family lives as talking 3D characters. Call someone by name and they answer; others who are listening may join in.
+A Windows desktop app where your family, and anyone else you like to talk to, live as talking 3D characters: a mother, a teacher, a doctor, a driver. Call someone by name and they answer; others who are listening may join in.
 
 [![Sunita answers while the others turn to listen](docs/demo.gif)](docs/demo.mp4)
 
@@ -8,11 +8,12 @@ A Windows desktop app where your family lives as talking 3D characters. Call som
 
 - **3D heads from one photo**, made on an ordinary processor, no graphics card needed. They blink, look at whoever is talking and move their lips to the sound.
 - **Real conversations:** say a name and that person answers. A sister who overhears can join in.
+- **Any role:** nine ready-made ones (teacher, doctor, driver, interviewer, coach, counsellor, boss, shopkeeper, language partner) or your own. Give each a persona, a situation, a psychology and boundaries they keep to. Groups on Home decide who is in the room.
 - **Your choice of AI:** Ollama on your own computer, any OpenAI-compatible service or Claude, with a different one for each person if you like.
-- **Listens on your computer** with Whisper, and tells the family's languages apart, such as Hindi and English.
+- **Listens on your computer** and tells apart the languages you speak. Hindi uses AI4Bharat's IndicConformer: on 30 FLEURS test recordings it got 8% of the words wrong (Whisper small: 63% on ten of them, where IndicConformer had 7%). Whisper does the rest.
 - **Voices:** built in, from Speechify, or copied from a short recording with that person's permission.
 - **Memory:** they learn from your conversations and from documents, chats and links you add. Remove one memory, one person's or everyone's.
-- **No photos?** Make up a whole family of people who do not exist.
+- **No photos?** Make up people who do not exist, a whole family at once if you like.
 
 | | |
 | --- | --- |
@@ -34,11 +35,11 @@ target\release\aifamily.exe
 The executable is self-contained. Data lives in `%LOCALAPPDATA%\AIFamily\data`.
 
 1. **AI models**: add Ollama (free, local, from ollama.com, then `ollama pull llama3.2`), an OpenAI-compatible service or Claude, and choose a default model.
-2. **Settings**: enter your name, choose a language, then download Whisper and the natural voices once.
-   - **Faster voices:** paste a [Speechify](https://platform.speechify.ai) API key in *Settings*. The free plan includes 333,000 characters a month with Simba 3.5, the model that speaks Hindi. If the service fails, the voices on this computer take over. *Family voices* in Settings, or *Voice service* in a person's *Voice and AI* tab, chooses between Speechify and this computer.
+2. **Settings**: enter your name, tick the languages you speak, then download Whisper, Hindi listening (197 MB, if you speak it) and the natural voices once. What others *reply in* is a separate choice.
+   - **Faster voices:** paste a [Speechify](https://platform.speechify.ai) API key in *Settings*. The free plan includes 333,000 characters a month with Simba 3.5, the model that speaks Hindi. If the service fails, the voices on this computer take over. *Voices* in Settings, or *Voice service* in a person's *Voice and AI* tab, chooses between Speechify and this computer.
 3. **Avatars**: download the 3D builder once (2.4 GB). Every photo then becomes a realistic 3D head in a few minutes, in the background.
 4. **Home**: add people, give them a photo, a story and, if you like, their own model and voice.
-   - **No family photos?** *Make up a family* (Home or Avatars) creates people who do not exist, each with a face, name, character and voice. *New avatar* can make up a single face. One download of 2.1 GB; adults only.
+   - **No family photos?** *Make up people* (Home or Avatars) creates people who do not exist, each with a face, name, character and voice. *New avatar* can make up a single face. One download of 2.1 GB; adults only.
    - **Their real voice:** in a person's *Voice and AI* tab, record them or choose a recording (10 to 20 seconds of clear speech). One download of 380 MB. Works in the languages the natural voices speak. Only copy a voice with that person's permission.
 5. Tap the microphone (or press Space) and say "Priya, how was your day?"
 
@@ -52,6 +53,7 @@ The executable is self-contained. Data lives in `%LOCALAPPDATA%\AIFamily\data`.
 | Persona documents, retrieval, prompts | `src/persona.rs` |
 | Ollama / OpenAI-compatible / Claude streaming | `src/llm.rs` |
 | Local whisper.cpp install and process | `src/whisper.rs` |
+| Listening to Hindi (IndicConformer through sherpa-onnx) | `src/hindi.rs` |
 | Finding and cutting out the face in a photo | `web/js/facemaker.js` |
 | Photo to 3D head: LAM's network in plain Rust, on the processor | `src/sculpt.rs` |
 | The background queue that makes heads | `src/heads.rs` |
@@ -62,7 +64,7 @@ The executable is self-contained. Data lives in `%LOCALAPPDATA%\AIFamily\data`.
 | Made-up faces: SD-Turbo through stable-diffusion.cpp | `src/people.rs`, `web/js/people.js` |
 | Microphone, speech output and reading lip shapes from sound | `web/js/voice.js` |
 
-A copied voice is stored as a small voice print; the recording itself is not kept. Photos, voice prints, memories and documents stay on this computer. When someone uses a cloud model, their persona, relevant memories and the conversation are sent to that service. With Speechify connected, the words they speak are sent there. Speech recognition always runs on this computer and picks between the app's language and those of your family. API keys are kept in Windows Credential Manager. *Clear all memory* in a person's *Memory* tab (or *Family memory* in Settings, for everyone) makes them forget everything they learned and heard; the visible conversation, their files and everyone else's memory stay.
+A copied voice is stored as a small voice print; the recording itself is not kept. Photos, voice prints, memories and documents stay on this computer. When someone uses a cloud model, their persona, relevant memories and the conversation are sent to that service. With Speechify connected, the words they speak are sent there. Speech recognition always runs on this computer and picks between the languages ticked under *You speak*. API keys are kept in Windows Credential Manager. *Clear all memory* in a person's *Memory* tab (or *Everyone’s memory* in Settings, for everyone) makes them forget everything they learned and heard; the visible conversation, their files and everyone else's memory stay.
 
 ## Develop
 

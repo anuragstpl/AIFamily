@@ -151,25 +151,31 @@ impl Whisper {
         bail!("The speech engine took too long to start.")
     }
 
-    /// `names` biases recognition toward the family's names.
-    /// With several `languages`, the one being spoken is recognised.
-    pub async fn transcribe(&self, wav: Vec<u8>, id: &str, languages: &[&str], names: &str) -> Result<String> {
+    /// Which of `languages` is being spoken.
+    pub async fn language<'a>(&self, wav: &[u8], id: &str, languages: &[&'a str]) -> Result<&'a str> {
+        if let [one] = languages {
+            return Ok(one);
+        }
         let mut slot = self.running.lock().await;
         let port = self.ready(&mut slot, id).await?;
-        let language = match languages {
-            [one] => one,
+        Ok(match languages {
             _ if self.dir.join(SCOUT.file).is_file() => {
                 let mut scout = self.scout.lock().await;
                 let small = self.ready(&mut scout, SCOUT.id).await?;
-                let mut v = self.ask(small, wav.clone(), "auto", "", 256).await?;
+                let mut v = self.ask(small, wav.to_vec(), "auto", "", 256).await?;
                 // An Indian accent makes English sound a little like Hindi: let the better model decide.
                 if languages.contains(&"en") && (0.12..0.6).contains(&english(&v)) {
-                    v = self.ask(port, wav.clone(), "auto", "", 384).await?;
+                    v = self.ask(port, wav.to_vec(), "auto", "", 384).await?;
                 }
                 choose(&v, languages)
             }
-            _ => choose(&self.ask(port, wav.clone(), "auto", "", 0).await?, languages),
-        };
+            _ => choose(&self.ask(port, wav.to_vec(), "auto", "", 0).await?, languages),
+        })
+    }
+    /// `names` biases recognition toward the names of the people in the app.
+    pub async fn transcribe(&self, wav: Vec<u8>, id: &str, language: &str, names: &str) -> Result<String> {
+        let mut slot = self.running.lock().await;
+        let port = self.ready(&mut slot, id).await?;
         let window = window(wav.len());
         Ok(tidy(self.ask(port, wav, language, names, window).await?["text"].as_str().unwrap_or("")))
     }
@@ -239,7 +245,7 @@ fn english(v: &serde_json::Value) -> f64 {
     v["language_probabilities"]["en"].as_f64().unwrap_or(0.0)
 }
 
-/// Which of the family's languages this is. Whisper is sure of itself with English, but splits Hindi between
+/// Which of the languages the user speaks this is. Whisper is sure of itself with English, but splits Hindi between
 /// Hindi, Urdu, Nepali and others, so English has to win outright.
 fn choose<'a>(v: &serde_json::Value, languages: &[&'a str]) -> &'a str {
     let p = |l: &str| v["language_probabilities"][l].as_f64().unwrap_or(0.0);
@@ -312,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_to_the_family_languages() {
+    fn keeps_to_the_languages_spoken() {
         let v = |p| serde_json::json!({ "language_probabilities": p });
         let hindi = v(serde_json::json!({ "ur": 0.4, "ne": 0.2, "en": 0.05, "hi": 0.04 }));
         assert_eq!(choose(&hindi, &["en", "hi"]), "hi");

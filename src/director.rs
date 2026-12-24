@@ -12,7 +12,8 @@ pub struct Cast {
 
 const LEAD_INS: &[&str] = &[
     "hey", "hi", "hello", "ok", "okay", "oh", "so", "and", "listen", "dear", "yo", "good", "morning", "evening",
-    "night", "please", "arre", "are", "suno", "aur", "namaste", "haan", "अरे", "सुनो", "और", "नमस्ते", "हेलो", "हाय", "हाँ",
+    "night", "please", "arre", "are", "suno", "aur", "namaste", "haan", "अरे", "सुनो", "और", "नमस्ते", "हेलो", "हैलो", "हलो", "हाय", "हाँ", "हां", "जी",
+    "नमस्कार", "अच्छा", "ओके", "सुनिए",
 ];
 const POSSESSIVES: &[&str] = &["my", "your", "his", "her", "our", "their", "the", "a", "meri", "mera", "mere", "मेरी", "मेरा", "मेरे"];
 const EVERYONE: &[&str] = &["everyone", "everybody", "family", "guys", "sab", "sabhi", "सब", "सभी", "सबको"];
@@ -106,7 +107,9 @@ pub fn cast(text: &str, family: &[Member], recent: &[i64]) -> Cast {
 fn called_at_end(text: &str, ws: &[String]) -> bool {
     let t = text.trim_end_matches(|c: char| !c.is_alphanumeric() && !('\u{0900}'..='\u{097F}').contains(&c));
     let before = t.trim_end_matches(|c: char| !c.is_whitespace()).trim_end();
-    before.ends_with([',', '.', '?', '!', '।']) || (ws.len() > 1 && LEAD_INS.contains(&ws[ws.len() - 2].as_str()))
+    // Hindi listening writes no punctuation at all, and in speech a name at the very end is nearly always a call.
+    let bare = ws.len() > 1 && !text.contains([',', '.', '?', '!', '।']) && text.contains(|c| ('\u{0900}'..='\u{097F}').contains(&c));
+    bare || before.ends_with([',', '.', '?', '!', '।']) || (ws.len() > 1 && LEAD_INS.contains(&ws[ws.len() - 2].as_str()))
 }
 
 /// Pick who, if anyone, speaks up next. `roll` supplies randomness in 0..1.
@@ -224,6 +227,14 @@ mod tests {
         assert_eq!(direct("अरे राहुल सुनो", &[]), [4]);
         assert_eq!(direct("What should I cook tonight, mom?", &[2]), [1]);
         assert_eq!(direct("Mom and Priya, come here", &[]), [1, 2]);
+    }
+    #[test]
+    fn hindi_listening_writes_no_punctuation() {
+        assert_eq!(direct("आज खाने में क्या बनाऊँ मम्मी", &[2]), [1]);
+        assert_eq!(direct("मेरी मम्मी घर पर हैं", &[2]), [2]);
+        let f = [person(1, "Verma", "Doctor"), person(2, "Asha", "Salesperson")];
+        assert_eq!(cast("डॉक्टर साहब नमस्ते", &f, &[2]).direct, [1]);
+        assert_eq!(cast("son, come here", &f, &[1]).direct, [1]);
     }
     #[test]
     fn talking_about_someone_draws_them_in() {
